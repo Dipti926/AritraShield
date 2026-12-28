@@ -53,7 +53,8 @@ enum class AritraShieldDestination(
 fun AritraShieldRoot(
     engineRepository: NetworkEngineRepository,
     firewallViewModel: FirewallViewModel,
-    adBlockViewModel: AdBlockSettingsViewModel
+    adBlockViewModel: AdBlockSettingsViewModel,
+    onToggleEngineRequest: () -> Unit
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -135,7 +136,7 @@ fun AritraShieldRoot(
                     adBlockStats = adBlockStats,
                     blockedRulesCount = blockedRulesCount,
                     shizukuStatus = shizukuStatus,
-                    onToggleEngine = { scope.launch { engineRepository.toggleEngine() } },
+                    onToggleEngine = onToggleEngineRequest,
                     onShizukuAction = { firewallViewModel.handleShizukuAction() },
                     onNavigateToFirewall = { navigateTab(AritraShieldDestination.FIREWALL) },
                     onNavigateToBooster = { navigateTab(AritraShieldDestination.BOOSTER) },

@@ -210,9 +210,9 @@ fun DashboardScreen(
 
                     Text(
                         text = if (isRunning) {
-                            "Preview telemetry active · Stage 2 drops in the live VpnService tunnel."
+                            "Unified VpnService active · Dual-Lane bonding & DNS AdBlock protecting your traffic."
                         } else {
-                            "Tap to launch the unified engine preview alongside the active Shizuku firewall."
+                            "Tap to start the unified VpnService engine alongside the Shizuku firewall."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = heroContentColor.copy(alpha = 0.8f)

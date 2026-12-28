@@ -138,7 +138,7 @@ fun SpeedBoosterScreen(
                                     color = heroFg
                                 )
                                 Text(
-                                    text = if (stats.enabled) "Active (UI preview · Stage 2 bonding)" else "Disabled",
+                                    text = if (stats.enabled) "Active · Wi-Fi + Cellular socket binding" else "Disabled",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = heroFg.copy(alpha = 0.8f)
                                 )

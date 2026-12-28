@@ -1,17 +1,26 @@
 package com.aritrashield.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.aritrashield.app.data.model.EngineState
 import com.aritrashield.app.data.model.ThemeMode
 import com.aritrashield.app.ui.adblock.AdBlockSettingsViewModel
 import com.aritrashield.app.ui.firewall.FirewallViewModel
 import com.aritrashield.app.ui.navigation.AritraShieldRoot
 import com.aritrashield.app.ui.theme.AritraShieldTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -34,6 +43,47 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private val vpnPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            lifecycleScope.launch { app.engineRepository.startEngine() }
+        }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        launchVpnWithPermissionCheck()
+    }
+
+    private fun handleToggleEngine() {
+        val state = app.engineRepository.engineState.value
+        if (state == EngineState.RUNNING || state == EngineState.STARTING) {
+            lifecycleScope.launch { app.engineRepository.stopEngine() }
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+
+        launchVpnWithPermissionCheck()
+    }
+
+    private fun launchVpnWithPermissionCheck() {
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent != null) {
+            vpnPermissionLauncher.launch(prepareIntent)
+        } else {
+            lifecycleScope.launch { app.engineRepository.startEngine() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -50,7 +100,8 @@ class MainActivity : ComponentActivity() {
                 AritraShieldRoot(
                     engineRepository = app.engineRepository,
                     firewallViewModel = firewallViewModel,
-                    adBlockViewModel = adBlockViewModel
+                    adBlockViewModel = adBlockViewModel,
+                    onToggleEngineRequest = ::handleToggleEngine
                 )
             }
         }

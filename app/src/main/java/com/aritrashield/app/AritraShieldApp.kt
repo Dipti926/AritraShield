@@ -6,7 +6,9 @@ import coil.ImageLoaderFactory
 import com.aritrashield.app.data.local.AritraShieldDatabase
 import com.aritrashield.app.data.prefs.AritraShieldPreferences
 import com.aritrashield.app.data.repository.NetworkEngineRepository
-import com.aritrashield.app.data.repository.PlaceholderNetworkEngineRepository
+import com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository
+import com.aritrashield.app.engine.DnsFilterEngine
+import com.aritrashield.app.engine.DualLaneNetworkManager
 import com.aritrashield.app.firewall.AppIconFetcher
 import com.aritrashield.app.firewall.InstalledAppsRepository
 import com.aritrashield.app.firewall.ShizukuFirewallManager
@@ -17,6 +19,12 @@ class AritraShieldApp : Application(), ImageLoaderFactory {
         private set
 
     lateinit var preferences: AritraShieldPreferences
+        private set
+
+    lateinit var dualLaneNetworkManager: DualLaneNetworkManager
+        private set
+
+    lateinit var dnsFilterEngine: DnsFilterEngine
         private set
 
     lateinit var engineRepository: NetworkEngineRepository
@@ -32,7 +40,15 @@ class AritraShieldApp : Application(), ImageLoaderFactory {
         super.onCreate()
         database = AritraShieldDatabase.getInstance(this)
         preferences = AritraShieldPreferences(this)
-        engineRepository = PlaceholderNetworkEngineRepository(database, preferences)
+        dualLaneNetworkManager = DualLaneNetworkManager(this)
+        dnsFilterEngine = DnsFilterEngine(this, database.blocklistDao(), database.dnsLogDao())
+        engineRepository = UnifiedNetworkEngineRepository(
+            context = this,
+            database = database,
+            preferences = preferences,
+            dualLaneManager = dualLaneNetworkManager,
+            dnsFilterEngine = dnsFilterEngine
+        )
         shizukuFirewallManager = ShizukuFirewallManager(this, database.appRuleDao())
         installedAppsRepository = InstalledAppsRepository(this, database.appRuleDao())
     }
