@@ -1,73 +1,106 @@
 <div align="center">
 
+<img src="docs/assets/banner.jpg" alt="AritraShield Banner — No-Root Android Firewall, Dual-Lane Speed Booster & DNS AdBlocker" width="100%" />
+
+<br />
+
 # 🛡️ AritraShield
 
-**Next-generation no-root Android Firewall, Dual-Lane Speed Booster & DNS AdBlocker.**
+**Next-generation no-root Android Firewall, Dual-Lane Speed Booster & Hybrid DNS AdBlocker.**
 
-Built with **Kotlin 2.0**, **Jetpack Compose**, **Material 3 Expressive**, **Room**, and **Shizuku**.
+*Built with Kotlin 2.0, Jetpack Compose, Material 3 Expressive, Room, Shizuku, and a native Go `gVisor` + `tun2socks` bonding engine.*
 
-[![Build & Release APK](https://github.com/Dipti926/AritraShield/actions/workflows/release.yml/badge.svg)](https://github.com/Dipti926/AritraShield/actions/workflows/release.yml)
-[![Latest Release](https://img.shields.io/github/v/release/Dipti926/AritraShield?color=0ea5e9&label=Release)](https://github.com/Dipti926/AritraShield/releases)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-10b981)](https://github.com/Dipti926/AritraShield)
-[![Material 3 Expressive](https://img.shields.io/badge/UI-Material%203%20Expressive-6366f1)](https://m3.material.io/)
+<p>
+  <a href="https://github.com/Dipti926/AritraShield/actions/workflows/release.yml"><img src="https://github.com/Dipti926/AritraShield/actions/workflows/release.yml/badge.svg" alt="Build & Release APK" /></a>
+  <a href="https://github.com/Dipti926/AritraShield/releases/latest"><img src="https://img.shields.io/github/v/release/Dipti926/AritraShield?color=0ea5e9&label=Release&style=flat-square" alt="Latest Release" /></a>
+  <a href="https://github.com/Dipti926/AritraShield/releases"><img src="https://img.shields.io/github/downloads/Dipti926/AritraShield/total?color=10b981&label=Downloads&style=flat-square" alt="Total Downloads" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%E2%80%9315%20(API%2026--35)-10b981?style=flat-square&logo=android&logoColor=white" alt="Android 8.0-15" />
+  <img src="https://img.shields.io/badge/UI-Material%203%20Expressive-6366f1?style=flat-square" alt="Material 3 Expressive" />
+  <img src="https://img.shields.io/badge/Engine-Go%20%2B%20gVisor-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go gVisor" />
+  <a href="https://github.com/Dipti926"><img src="https://img.shields.io/badge/Owner-Dipti926-38bdf8?style=flat-square&logo=github&logoColor=white" alt="Owner Dipti926" /></a>
+</p>
 
-[Landing Page](https://dipti926.github.io/AritraShield/) · [Download v2.4.0](https://github.com/Dipti926/AritraShield/releases) · [Changelog](CHANGELOG.md) · [Report Bug](https://github.com/Dipti926/AritraShield/issues)
+**[🌐 Landing Page](https://dipti926.github.io/AritraShield/)** · **[⬇️ Download v2.4.0 Release APK](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-release.apk)** · **[🐞 Debug APK](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-debug.apk)** · **[📋 Changelog](CHANGELOG.md)** · **[✉️ Report Bug / Contact](https://github.com/Dipti926/AritraShield/issues)**
 
 </div>
 
 ---
 
-## ✨ Highlights (Stage 1 — `v1.0.0`)
+## 📱 Screenshots
 
-AritraShield delivers a unified privacy & connectivity hub on Android **without requiring root access**:
-
-- **🔥 Per-App Shizuku Firewall** *(NetCordon-inspired)*
-  - Real-time app list with async icons powered by **Coil**.
-  - Independent **Wi-Fi** and **Mobile Data** allow/block pill toggles with spring physics.
-  - Filter chips (*All*, *User*, *System*, *Blocked*, *Allowed*), live search, and bulk actions (*Block All Background*, *Reset Rules*, *Export/Import JSON*).
-  - Enforces UID restrictions asynchronously off the main thread via **Shizuku** (`cmd netpolicy`, `cmd connectivity`, and `iptables` fallback when running as root UID 0).
-  - Persistent rule storage backed by **Room** and synced reactively with `StateFlow`.
-
-- **🚀 Speed Booster UI** *(Duolane-inspired)*
-  - **Dual-Lane Aggregation (Wi-Fi + Cellular)** master toggle.
-  - Segmented routing modes: **Smart Balance**, **Speed Boost**, and **Failover**.
-  - Live interface cards showing link speed, local IP, signal strength bar, active streams, and data usage.
-  - Built-in speed benchmark trigger.
-
-- **🚫 AdBlocker & Settings**
-  - Master DNS Ad & Tracker Blocker toggle with blocked/allowed counters.
-  - Live DNS query log viewer color-coded **green/red** with one-tap **Whitelist / Blacklist** toggle.
-  - Blocklist manager preloaded with **StevenBlack Unified**, **AdGuard DNS Filter**, **EasyList Mobile**, plus custom URL support.
-  - Theme switcher (**System / Light / Dark / AMOLED Black**), **Dynamic Color**, battery optimization shortcut, and live **Shizuku diagnostics**.
-
-- **🧩 Stage 2 Ready Architecture**
-  - Clean [`NetworkEngineRepository`](app/src/main/java/com/aritrashield/app/data/repository/NetworkEngineRepository.kt) interface exposing `StateFlow` streams for VPN status, live speeds, DNS logs, and Dual-Lane stats so Stage 2 can drop in the unified `VpnService` engine seamlessly.
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="50%">
+        <img src="docs/assets/screenshot-booster.jpg" alt="AritraShield Speed Booster UI" width="260" /><br />
+        <sub><b>Speed Booster Tab</b> — Live Wi-Fi + Cellular Dual-Lane UI</sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="docs/assets/screenshot-speedtest.jpg" alt="Fast.com 410 Mbps Download Benchmark" width="260" /><br />
+        <sub><b>Real Benchmark</b> — 410 Mbps down / 120 Mbps up (IPv6 redacted)</sub>
+      </td>
+    </tr>
+  </table>
+</div>
 
 ---
 
-## 🏗️ Architecture
+## ✨ Key Features
 
-```
-com.aritrashield.app
-├── AritraShieldApp.kt                 # DI wiring & Coil AppIconFetcher
-├── MainActivity.kt                    # Edge-to-edge host & Shizuku lifecycle
-├── data/
-│   ├── local/                         # Room DB (AppRule, DnsLog, Blocklist)
-│   ├── prefs/                         # DataStore Preferences
-│   ├── model/                         # Domain models & UI state enums
-│   └── repository/                    # NetworkEngineRepository + Stage 1 placeholder
-├── firewall/
-│   ├── ShizukuFirewallManager.kt      # Shizuku binder, async shell runner & JSON I/O
-│   ├── InstalledAppsRepository.kt     # PackageManager query merged with Room rules
-│   └── AppIconFetcher.kt              # Custom Coil Fetcher for app icons
-└── ui/
-    ├── theme/                         # Material 3 Expressive colors, shapes, typography
-    ├── components/                    # Spring pill toggles, banners, status pills
-    ├── navigation/                    # 4-tab Bottom Navigation Bar & NavHost
-    ├── dashboard/                     # Hero Start/Stop & dual-speed overview
-    ├── firewall/                      # Searchable NetCordon-style app firewall
-    ├── booster/                       # Duolane-style Dual-Lane Speed Booster
-    └── adblock/                       # DNS logs, blocklists, theme & diagnostics
+AritraShield brings three flagship networking & privacy tools together on Android **without requiring root access**:
+
+### ⚡ Dual-Lane Speed Booster *(Instant Speed + RTT Allocation)*
+- Simultaneously binds **Wi-Fi + Cellular** via a native Go `gVisor` + `tun2socks` engine (`golib/` → `netmerge.aar`) using `android_setsocknetwork()`.
+- **Aggressive `Smart Balance` mode:** live TCP handshake RTT probing (`6 s` up / `2 s` down) + fast EWMA weight adaptation (`τ = 0.8 s` up / `8.0 s` down) sends **~85–89%** of traffic down the fastest link automatically.
+- **3 Routing Modes:** **Smart Balance** (RTT + speed weighted), **Speed Boost** (parallel stream striping), and **Failover** (instant backup on link drop).
+- Live interface cards show Mbps throughput, **measured ping (`ms`)**, local IP, signal strength, and active streams.
+
+### 🛡️ 3-State Per-App Shizuku Firewall *(NetCordon-Inspired)*
+- Independent **Wi-Fi** and **Mobile Data** controls for every installed app (with async icons via **Coil**).
+- **3 states per app:** **Allow**, **Soft Allow** (foreground only — blocks background leaks), and **Block**.
+- Searchable list, filter chips (*All*, *User*, *System*, *Blocked*, *Allowed*), bulk actions (*Block All Background*, *Reset Rules*, *Export/Import JSON*), backed by **Room** & `StateFlow`.
+- Runs asynchronously off the main thread via **Shizuku** (`cmd netpolicy` / `cmd connectivity` / `iptables` fallback).
+
+### 🚫 Hybrid System-Wide AdBlocker *(VPN + Shizuku)*
+- **Native In-Tunnel Go DNS Filter (`golib/internal/dnsblock/`):** Lock-free, race-tested UDP:53 ad/tracker blocking returning instant `0.0.0.0` / `::` replies with zero slowdown and zero interference with TCP:853 (DoT), HTTPS, or QUIC.
+- **Shizuku System Private DNS:** One-tap card applies encrypted DoT adblocking (default `dns.adguard-dns.com`, customizable e.g. NextDNS) globally across Android.
+- Preloaded blocklists (**StevenBlack Unified**, **AdGuard DNS**, **EasyList Mobile**), custom entries, one-tap **Sync Lists**, and live color-coded DNS query log viewer with instant Whitelist/Blacklist toggles.
+
+### 🎨 Material 3 Expressive & Signed Updates
+- **Dynamic Color**, tonal surfaces, `24dp`–`28dp` rounded cards, spring pill toggles, edge-to-edge layout, and **AMOLED Black** mode.
+- **Persistent Signing Keystore:** Both debug and release APKs from `v2.1.1+` share the exact same certificate (`SHA-256: ad936ff6dcd80928cf5b38dff7dcde61d8247de27f199d266877bd5fc62d8f1d`), so new releases always install directly over your current app.
+
+---
+
+## 🏗️ Download & Install
+
+| Build | File | Notes |
+| :--- | :--- | :--- |
+| **Release** *(Recommended)* | [`AritraShield-v2.4.0-release.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-release.apk) | Optimized production build (~22.2 MB) |
+| **Debug** | [`AritraShield-v2.4.0-debug.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-debug.apk) | Debuggable build, same signing key (~29.4 MB) |
+
+> **Tip on Speed Tests:** Multi-connection benchmarks (**Fast.com**, **Ookla Speedtest Multi**) accurately measure bonded dual-lane throughput. Google Search's embedded single-stream speed test widget (`M-Lab`) can error when traffic splits across two different public IPs/families — switch to **Failover** mode if testing specifically with Google's widget.
+
+---
+
+## 🧩 Architecture
+
+```text
+AritraShield/
+├── app/
+│   ├── libs/netmerge.aar                  # Compiled Go gVisor + tun2socks + dnsblock engine
+│   └── src/main/java/com/aritrashield/app/
+│       ├── data/                          # Room DB (v2), DataStore prefs, models, Repository
+│       ├── engine/                        # AritraShieldVpnService, DualLaneNetworkManager, DnsFilterEngine
+│       ├── firewall/                      # ShizukuFirewallManager (3-state + Private DNS), Coil icons
+│       └── ui/                            # M3 Expressive 4-tab UI (Home, Firewall, Booster, AdBlock)
+├── golib/
+│   ├── internal/dnsblock/                 # Lock-free atomic UDP:53 adblock filter + tests
+│   ├── internal/engine/                   # RTT-aware aggressiveSpeed scheduler & balancer
+│   ├── internal/tun/                      # gVisor TUN stack integration
+│   └── netmerge/                          # gomobile JNI bridge
+├── docs/                                  # GitHub Pages landing page & visual assets
+└── scripts/build-go.sh                    # Builds netmerge.aar via gomobile bind
 ```
 
 ---
@@ -75,44 +108,59 @@ com.aritrashield.app
 ## 🛠️ Building from Source
 
 ### Prerequisites
-- **JDK 17** or newer
-- **Android SDK 35** (`compileSdk = 35`, `minSdk = 26`, `targetSdk = 35`)
-- **Android NDK `29.0.14206865`** + **Go `1.27+`** (builds `golib/` into `app/libs/netmerge.aar` via `scripts/build-go.sh`)
-- **Gradle 8.10.2** (via included `./gradlew`)
+- **JDK 17+**, **Android SDK 35** (`minSdk = 26`, `targetSdk = 35`)
+- **Android NDK `29.0.14206865`** + **Go `1.27+`**
+- **Gradle 8.10.2** (via `./gradlew`)
 
-### Build Commands
 ```bash
 git clone https://github.com/Dipti926/AritraShield.git
 cd AritraShield
 
-# 1. Build Go bonding engine AAR (runs gomobile bind)
+# 1. Build the native Go bonding + DNS filter AAR
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
 ./scripts/build-go.sh
 
-# 2. Debug & Release APKs
+# 2. Build Debug & Release APKs
 ./gradlew assembleDebug assembleRelease
 ```
-
-APKs are output to `app/build/outputs/apk/`.
 
 ---
 
 ## 🗺️ Roadmap
 
-- [x] **Stage 1 (`v1.0.0`):** Gradle setup, GitHub Actions CI/CD, Material 3 Expressive 4-tab UI, Room DB, DataStore, and working Shizuku per-app firewall.
-- [x] **Stage 2 (`v2.0.0`):** Initial `VpnService`, `DualLaneNetworkManager`, and `DnsFilterEngine` wiring.
-- [x] **Stage 3 (`v2.1.x`–`v2.2.0`):** Persistent signing keystore, pure pass-through mode, and NetCordon-style 3-state per-app firewall (**Allow** / **Soft Allow** / **Block**).
-- [x] **Stage 4 (`v2.3.0`):** Replaced TUN/SOCKS5 bridge with the battle-tested MIT [`net-merge`](https://github.com/net-merge/android) Go bonding engine (`gVisor` + `tun2socks` + `android_setsocknetwork()`), automatic live speed-based weightage, per-family internet probes, QUIC flow balancing, 4 MB TCP `SO_SNDBUF` tuning, and instant IPv6→IPv4 fallback for CLAT/464XLAT cellular networks.
+- [x] **`v1.0.0`** — Gradle setup, GitHub Actions CI/CD, M3 Expressive 4-tab UI, Room DB, DataStore & Shizuku firewall.
+- [x] **`v2.0.0`–`v2.1.1`** — Unified `VpnService` + persistent signing keystore for both debug & release builds.
+- [x] **`v2.2.0`** — 3-state NetCordon-style Shizuku firewall (**Allow** / **Soft Allow** / **Block**).
+- [x] **`v2.3.0`** — MIT [`net-merge`](https://github.com/net-merge/android) Go bonding engine (`gVisor` + `tun2socks` + `android_setsocknetwork()`).
+- [x] **`v2.4.0`** — Instant speed + RTT-aware traffic allocation, live latency readout, native Go UDP:53 DNS AdBlocker & Shizuku System Private DNS.
 
-### Notes on Speed Bonding
-- Works best on multi-connection workloads (browsing, video streaming segments, cloud uploads, torrents, ADM/1DM, and **Ookla Speedtest in Multi mode**).
-- A single TCP connection stays on one lane at a time (splitting one connection across two links requires a remote aggregation server).
-- Because there is no remote proxy or fake DNS server, strict Private DNS (e.g., NextDNS) works seamlessly.
+---
+
+## 👤 Project Owner & Contact
+
+<div align="center">
+
+<a href="https://github.com/Dipti926">
+  <img src="https://avatars.githubusercontent.com/u/251107619?v=4" width="84" style="border-radius: 50%;" alt="Dipti926" />
+</a>
+
+### **[Dipti926](https://github.com/Dipti926)**
+*Creator & Maintainer of AritraShield*
+
+[![GitHub Profile](https://img.shields.io/badge/GitHub-Dipti926-181717?style=for-the-badge&logo=github)](https://github.com/Dipti926)
+[![Open an Issue](https://img.shields.io/badge/Contact-Open%20an%20Issue-0ea5e9?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/Dipti926/AritraShield/issues/new)
+
+</div>
 
 ---
 
 ## 🤝 Acknowledgements
 
-- [net-merge/android](https://github.com/net-merge/android) (MIT) for the Go `gVisor` + `tun2socks` dual-lane bonding engine (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
-- [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps for non-root privileged API access.
-- Inspired by [NetCordon](https://github.com/sachinmandawi/NetCordon) for the 3-state per-app firewall UX and the public [duolaneapp.com](https://duolaneapp.com/) feature design (Duolane itself is closed-source).
+- [net-merge/android](https://github.com/net-merge/android) (MIT) — Go `gVisor` + `tun2socks` dual-lane bonding foundation (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+- [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps — non-root privileged API access.
+- Inspired by [NetCordon](https://github.com/sachinmandawi/NetCordon) for the 3-state per-app firewall UX and the public [duolaneapp.com](https://duolaneapp.com/) feature concept (Duolane itself is closed-source).
+
+<div align="center">
+  <br />
+  <sub>⭐ If AritraShield helps you get faster, cleaner internet on Android, consider giving it a star!</sub>
+</div>

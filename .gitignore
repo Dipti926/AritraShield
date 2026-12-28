@@ -18,3 +18,4 @@ app/release/
 app/libs/*.aar
 app/libs/*-sources.jar
 golib/.bin/
+.kotlin/
