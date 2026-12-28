@@ -8,9 +8,9 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class DualLaneMode(val label: String, val description: String) {
-    SMART_BALANCE("Smart Balance", "Priority mode — Wi-Fi carries ~3× more connections, weighted by speed"),
-    SPEED_BOOST("Speed Boost", "Max speed — sends each new connection to the least-busy lane"),
-    FAILOVER("Failover", "Backup mode — stays on Wi-Fi, switches to Mobile Data on drop")
+    SMART_BALANCE("Smart Balance", "Auto-weighted — measures live speed of each link and sends more traffic to the faster one"),
+    SPEED_BOOST("Speed Boost", "Even split — spreads parallel connections evenly across Wi-Fi & Mobile Data"),
+    FAILOVER("Failover", "Backup mode — stays on Wi-Fi while healthy, instant switch to Mobile Data on drop")
 }
 
 enum class EngineState {
@@ -43,7 +43,10 @@ data class NetworkInterfaceStats(
     val localIp: String,
     val signalStrengthPercent: Int,
     val dataUsedMb: Double,
-    val activeConnections: Int
+    val activeConnections: Int,
+    val liveMbps: Double = 0.0,
+    val weightPercent: Int = 0,
+    val probeStatus: String = "idle"
 )
 
 data class DualLaneStats(
@@ -51,21 +54,21 @@ data class DualLaneStats(
     val mode: DualLaneMode = DualLaneMode.SMART_BALANCE,
     val wifi: NetworkInterfaceStats = NetworkInterfaceStats(
         name = "Wi-Fi",
-        isConnected = true,
-        linkSpeedMbps = 433,
-        localIp = "192.168.1.42",
-        signalStrengthPercent = 88,
-        dataUsedMb = 1420.5,
-        activeConnections = 18
+        isConnected = false,
+        linkSpeedMbps = 0,
+        localIp = "—",
+        signalStrengthPercent = 0,
+        dataUsedMb = 0.0,
+        activeConnections = 0
     ),
     val cellular: NetworkInterfaceStats = NetworkInterfaceStats(
-        name = "Mobile Data (5G)",
-        isConnected = true,
-        linkSpeedMbps = 185,
-        localIp = "10.148.22.9",
-        signalStrengthPercent = 74,
-        dataUsedMb = 612.8,
-        activeConnections = 7
+        name = "Mobile Data",
+        isConnected = false,
+        linkSpeedMbps = 0,
+        localIp = "—",
+        signalStrengthPercent = 0,
+        dataUsedMb = 0.0,
+        activeConnections = 0
     ),
     val isSpeedTestRunning: Boolean = false,
     val lastTestResultMbps: Double? = null

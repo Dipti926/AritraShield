@@ -325,21 +325,14 @@ class DnsFilterEngine(
         vpnService: VpnService,
         dualLaneManager: DualLaneNetworkManager
     ): ByteArray? {
-        val candidates = dualLaneManager.selectLaneCandidates()
+        val networks = dualLaneManager.currentTracked().map { it.network }
+        val candidates: List<android.net.Network?> = networks.ifEmpty { listOf(null) }
         val upstreams = arrayOf(UPSTREAM_PRIMARY, UPSTREAM_SECONDARY)
 
-        for (candidate in candidates) {
-            val server = if (candidate.type == LaneType.CELLULAR) upstreams[0] else upstreams[0]
-            val resp = queryUpstream(query, server, candidate, vpnService, dualLaneManager)
-            if (resp != null) {
-                dualLaneManager.recordLaneSuccess(candidate.type)
-                return resp
-            }
-            // Retry secondary upstream on the same lane before failing over
-            val resp2 = queryUpstream(query, upstreams[1], candidate, vpnService, dualLaneManager)
-            if (resp2 != null) {
-                dualLaneManager.recordLaneSuccess(candidate.type)
-                return resp2
+        for (network in candidates) {
+            for (server in upstreams) {
+                val resp = queryUpstream(query, server, network, vpnService)
+                if (resp != null) return resp
             }
         }
         return null
@@ -348,15 +341,14 @@ class DnsFilterEngine(
     private fun queryUpstream(
         query: ByteArray,
         upstreamIp: String,
-        candidate: LaneCandidate,
-        vpnService: VpnService,
-        dualLaneManager: DualLaneNetworkManager
+        network: android.net.Network?,
+        vpnService: VpnService
     ): ByteArray? {
         var socket: DatagramSocket? = null
         return try {
             socket = DatagramSocket()
             vpnService.protect(socket)
-            candidate.network?.bindSocket(socket)
+            network?.bindSocket(socket)
             socket.soTimeout = UPSTREAM_TIMEOUT_MS
 
             val serverAddr = InetAddress.getByName(upstreamIp)
@@ -365,14 +357,9 @@ class DnsFilterEngine(
             val respBuf = ByteArray(1500)
             val respPacket = DatagramPacket(respBuf, respBuf.size)
             socket.receive(respPacket)
-            dualLaneManager.recordBytes(
-                lane = candidate.type,
-                rxBytes = respPacket.length.toLong(),
-                txBytes = query.size.toLong()
-            )
             respBuf.copyOf(respPacket.length)
         } catch (ex: Exception) {
-            Log.d(TAG, "Upstream DNS $upstreamIp via ${candidate.type} failed: ${ex.message}")
+            Log.d(TAG, "Upstream DNS $upstreamIp failed: ${ex.message}")
             null
         } finally {
             runCatching { socket?.close() }

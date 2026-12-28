@@ -29,10 +29,30 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: golib/go.mod
+          cache-dependency-path: golib/go.sum
+
       - name: Setup Android SDK & NDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865"
+
+      - name: Run Go Bonding Engine Tests
+        working-directory: golib
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Build Go Bonding Engine (netmerge.aar)
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
+        run: |
+          chmod +x scripts/build-go.sh
+          ./scripts/build-go.sh
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -75,9 +95,9 @@ jobs:
       - name: Prepare versioned APK artifact
         id: apk
         run: |
-          VERSION="${GITHUB_REF_NAME:-v2.2.0}"
+          VERSION="${GITHUB_REF_NAME:-v2.3.0}"
           if [[ "$VERSION" != v* ]]; then
-            VERSION="v2.2.0"
+            VERSION="v2.3.0"
           fi
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/AritraShield-${VERSION}-debug.apk"

@@ -2,6 +2,31 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.3.0] — 2026-12-28
+
+### Fixed (Complete Bonding Engine Upgrade)
+- **Replaced `hev-socks5-tunnel` + Java SOCKS5 proxy with the open-source [`net-merge`](https://github.com/net-merge/android) Go bonding engine (MIT):**
+  - Powered directly by **gVisor + tun2socks** on the detached TUN descriptor (`MTU 9000`) with **zero loopback SOCKS5 hop** and native **`android_setsocknetwork()`** egress pinning.
+  - **Raises outbound TCP `SO_SNDBUF` to 4 MB** (Android otherwise caps sockets to ~110 KB when a VPN is active, which severely throttled uploads/speed tests).
+  - **Waits up to 3 s for the first usable network before establishing the TUN**, eliminating the startup "Network has no internet access" race condition.
+  - **Automatic IPv4/IPv6 dual-stack & CLAT/464XLAT support:** Detects IPv4 capability via `LinkProperties.nat64Prefix` on IPv6-only cellular networks (e.g. Jio/Airtel 5G+) and captures IPv6 ULA (`fd6e:6d65:7267::1/64`) in `auto` mode — when links differ in IPv6 support, gVisor rejects IPv6 at SYN with an instant TCP RST (and ICMP unreachable for UDP) so Happy Eyeballs switches to IPv4 in 0 ms and **both Wi-Fi & Mobile Data carry traffic**.
+  - **Per-family internet health probes (`IPv4` / `IPv6`):** Automatically checks every link (4 s retry when down, 15 s when up) so dead or captive-portal Wi-Fi stops receiving flows immediately.
+  - **QUIC (UDP:443) flow balancing & per-app flow grouping:** Uses `ConnectivityManager.getConnectionOwnerUid()` (Android 10+) so parallel connections from browsers, download managers, and Speedtest Multi actually spread across both Wi-Fi and Mobile Data.
+  - **Instant network-drop cleanup (`CloseGone`):** Closes stalled flows the moment a network disappears instead of hanging apps until timeout.
+  - **Multicast/broadcast exclusion & LAN bypass:** Keeps routers, NAS, cameras, and local discovery (`224.0.0.0/4`, `255.255.255.255/32`, `ff00::/8` on Android 13+) directly reachable.
+  - Uses `FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED` (with fallback to `SPECIAL_USE` on Android 14+).
+
+### Added
+- **True automatic speed-based weightage:** Continuously measures real smoothed throughput per link & address family (fast ramp-up `τ=2s`, slow decay `τ=30s`, fair-share protection so quieter links aren't starved, separate download/upload tracking) and automatically routes more connections to the faster link.
+- **Live Weight Share & Probe Status UI:** Each interface card in the **Booster** tab now displays real measured Mbps, **auto traffic weight %**, progress bar, and live health status (`UP` / `CHECKING` / `NO INTERNET`).
+- **Failover (`SetPrimaryOnly`) in Go scheduler:** Keeps both Wi-Fi and Mobile Data probed/warm while routing exclusively through Wi-Fi until it drops or fails probes.
+- **Automated Go unit tests (`go vet` + `go test -race ./...`)** integrated directly into GitHub Actions CI before building `netmerge.aar`.
+
+### Kept from v2.2.0
+- 3-state **NetCordon-style Shizuku Firewall** (**Allow** / **Soft Allow** foreground-only / **Block**).
+- AdBlock remains disabled for zero DNS/Private DNS interference.
+- Persistent signing keystore (`SHA-256: AD:93:6F:F6:DC:D8:09:28:CF:5B:38:DF:F7:DC:DE:61:D8:24:7D:E2:7F:19:9D:26:68:77:BD:5F:C6:2D:8F:1D`) — installs directly over `v2.1.1` and `v2.2.0` (both debug and release).
+
 ## [v2.2.0] — 2026-12-28
 
 ### Fixed

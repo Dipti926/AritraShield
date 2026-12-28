@@ -15,3 +15,6 @@ local.properties
 *.keystore
 app/signing/
 app/release/
+app/libs/*.aar
+app/libs/*-sources.jar
+golib/.bin/

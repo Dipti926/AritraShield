@@ -23,247 +23,169 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.Socket
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
-import kotlin.random.Random
-
-enum class LaneType {
-    WIFI,
-    CELLULAR,
-    DEFAULT
-}
-
-data class LaneCandidate(
-    val type: LaneType,
-    val network: Network?
-)
 
 /**
- * Event-driven Dual-Lane network coordinator inspired by Duolane.
+ * Dual-Lane network coordinator backed by the open-source `net-merge` Go bonding engine
+ * (gVisor + tun2socks + `android_setsocknetwork()`).
  *
- * Simultaneously requests and monitors both [NetworkCapabilities.TRANSPORT_WIFI] and
- * [NetworkCapabilities.TRANSPORT_CELLULAR] (with [NetworkCapabilities.NET_CAPABILITY_NOT_VPN])
- * via [ConnectivityManager.NetworkCallback], assigns each outbound connection to a lane
- * with [Network.bindSocket], tracks real proxy byte throughput per lane, and notifies the
- * [AritraShieldVpnService] to update [android.net.VpnService.setUnderlyingNetworks].
+ * - Keeps Wi-Fi, Mobile Data, and Ethernet radios simultaneously alive via `requestNetwork`
+ *   with `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_NOT_VPN`.
+ * - Detects IPv4 capability on IPv6-only cellular networks via `LinkProperties.nat64Prefix` (464XLAT/CLAT).
+ * - Reports local LAN subnets to the engine so routers, NAS devices, and cameras remain directly reachable.
+ * - Continuously pulls real measured throughput, active flow counts, probe health, and
+ *   speed-based auto-weights from `netmerge.Netmerge.stats()`.
  */
 class DualLaneNetworkManager(context: Context) {
 
     companion object {
         private const val TAG = "DualLaneNetworkManager"
-        private const val LANE_PENALTY_MS = 20_000L
+        private const val NAME_WIFI = "Wi-Fi"
+        private const val NAME_CELL = "Mobile data"
+        private const val NAME_ETH = "Ethernet"
     }
+
+    data class TrackedLink(
+        val name: String,
+        val transport: Int,
+        val network: Network,
+        val caps: NetworkCapabilities?,
+        val link: LinkProperties?,
+        val hasV4: Boolean,
+        val hasV6: Boolean,
+        val downKbps: Int,
+        val subnets: List<String>
+    )
 
     private val connectivityManager =
         context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var trafficJob: Job? = null
+    private var sampleJob: Job? = null
     private var isMonitoring = false
 
-    @Volatile
-    var onLanesChanged: ((Array<Network>?) -> Unit)? = null
+    private val lock = Any()
+    private val links = LinkedHashMap<Network, Pair<Int, LinkProperties?>>()
+    private val capsMap = HashMap<Network, NetworkCapabilities?>()
+    private val callbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
 
     @Volatile
-    private var wifiNetwork: Network? = null
+    var onNetworksChanged: ((List<TrackedLink>) -> Unit)? = null
 
-    @Volatile
-    private var cellularNetwork: Network? = null
-
-    @Volatile
-    private var wifiCaps: NetworkCapabilities? = null
-
-    @Volatile
-    private var cellularCaps: NetworkCapabilities? = null
-
-    @Volatile
-    private var wifiLink: LinkProperties? = null
-
-    @Volatile
-    private var cellularLink: LinkProperties? = null
-
-    private val wifiPenaltyUntilMs = AtomicLong(0L)
-    private val cellularPenaltyUntilMs = AtomicLong(0L)
-
-    private val tieBreaker = AtomicInteger(0)
-    private val wifiConnections = AtomicInteger(0)
-    private val cellularConnections = AtomicInteger(0)
-
-    // Real per-lane proxy byte counters (avoids TrafficStats TUN double-counting)
-    private val wifiRxBytes = AtomicLong(0L)
-    private val wifiTxBytes = AtomicLong(0L)
-    private val cellRxBytes = AtomicLong(0L)
-    private val cellTxBytes = AtomicLong(0L)
-
-    private val _dualLaneStats = MutableStateFlow(
-        DualLaneStats(
-            enabled = false,
-            mode = DualLaneMode.SMART_BALANCE,
-            wifi = NetworkInterfaceStats(
-                name = "Wi-Fi",
-                isConnected = false,
-                linkSpeedMbps = 0,
-                localIp = "—",
-                signalStrengthPercent = 0,
-                dataUsedMb = 0.0,
-                activeConnections = 0
-            ),
-            cellular = NetworkInterfaceStats(
-                name = "Mobile Data",
-                isConnected = false,
-                linkSpeedMbps = 0,
-                localIp = "—",
-                signalStrengthPercent = 0,
-                dataUsedMb = 0.0,
-                activeConnections = 0
-            )
-        )
-    )
+    private val _dualLaneStats = MutableStateFlow(DualLaneStats())
     val dualLaneStats: StateFlow<DualLaneStats> = _dualLaneStats.asStateFlow()
 
     private val _speedMetrics = MutableStateFlow(SpeedMetrics())
     val speedMetrics: StateFlow<SpeedMetrics> = _speedMetrics.asStateFlow()
 
-    private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            Log.d(TAG, "Wi-Fi network available: $network")
-            wifiNetwork = network
-            wifiCaps = connectivityManager.getNetworkCapabilities(network)
-            wifiLink = connectivityManager.getLinkProperties(network)
-            wifiPenaltyUntilMs.set(0L)
-            notifyUnderlyingNetworks()
-            publishInterfaceStats()
-        }
-
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            wifiNetwork = network
-            wifiCaps = caps
-            publishInterfaceStats()
-        }
-
-        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-            wifiNetwork = network
-            wifiLink = linkProperties
-            publishInterfaceStats()
-        }
-
-        override fun onLost(network: Network) {
-            if (wifiNetwork == network) {
-                Log.d(TAG, "Wi-Fi network lost")
-                wifiNetwork = null
-                wifiCaps = null
-                wifiLink = null
-                notifyUnderlyingNetworks()
-                publishInterfaceStats()
-            }
-        }
-    }
-
-    private val cellularCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            Log.d(TAG, "Cellular network available: $network")
-            cellularNetwork = network
-            cellularCaps = connectivityManager.getNetworkCapabilities(network)
-            cellularLink = connectivityManager.getLinkProperties(network)
-            cellularPenaltyUntilMs.set(0L)
-            notifyUnderlyingNetworks()
-            publishInterfaceStats()
-        }
-
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            cellularNetwork = network
-            cellularCaps = caps
-            publishInterfaceStats()
-        }
-
-        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-            cellularNetwork = network
-            cellularLink = linkProperties
-            publishInterfaceStats()
-        }
-
-        override fun onLost(network: Network) {
-            if (cellularNetwork == network) {
-                Log.d(TAG, "Cellular network lost")
-                cellularNetwork = null
-                cellularCaps = null
-                cellularLink = null
-                notifyUnderlyingNetworks()
-                publishInterfaceStats()
-            }
-        }
-    }
-
     fun startMonitoring() {
         if (isMonitoring) return
         isMonitoring = true
 
-        wifiRxBytes.set(0L)
-        wifiTxBytes.set(0L)
-        cellRxBytes.set(0L)
-        cellTxBytes.set(0L)
-        wifiPenaltyUntilMs.set(0L)
-        cellularPenaltyUntilMs.set(0L)
+        val transports = listOf(
+            NetworkCapabilities.TRANSPORT_WIFI,
+            NetworkCapabilities.TRANSPORT_CELLULAR,
+            NetworkCapabilities.TRANSPORT_ETHERNET
+        )
 
-        val wifiRequest = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .build()
+        for (transport in transports) {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .addTransportType(transport)
+                .build()
 
-        val cellularRequest = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    synchronized(lock) {
+                        links[network] = transport to connectivityManager.getLinkProperties(network)
+                        capsMap[network] = connectivityManager.getNetworkCapabilities(network)
+                    }
+                    pushNetworksToEngine()
+                }
 
-        runCatching {
-            connectivityManager.requestNetwork(wifiRequest, wifiCallback)
-        }.onFailure { Log.w(TAG, "Unable to request Wi-Fi network", it) }
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                    synchronized(lock) {
+                        links[network] = transport to lp
+                    }
+                    pushNetworksToEngine()
+                }
 
-        runCatching {
-            connectivityManager.requestNetwork(cellularRequest, cellularCallback)
-        }.onFailure { Log.w(TAG, "Unable to request Cellular network", it) }
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val changed = synchronized(lock) {
+                        val old = capsMap.put(network, caps)?.linkDownstreamBandwidthKbps
+                        old == null || kotlin.math.abs(caps.linkDownstreamBandwidthKbps - old) > old / 4
+                    }
+                    if (changed) {
+                        pushNetworksToEngine()
+                    }
+                }
 
-        startTrafficSampling()
-        notifyUnderlyingNetworks()
-        publishInterfaceStats()
+                override fun onLost(network: Network) {
+                    synchronized(lock) {
+                        links.remove(network)
+                        capsMap.remove(network)
+                    }
+                    pushNetworksToEngine()
+                }
+            }
+
+            runCatching {
+                // requestNetwork (not registerNetworkCallback) keeps mobile radio alive alongside Wi-Fi.
+                connectivityManager.requestNetwork(request, cb)
+                callbacks += cb
+            }.onFailure {
+                Log.w(TAG, "Failed to request transport $transport", it)
+            }
+        }
+
+        applyEngineMode()
+        startSamplingLoop()
+        pushNetworksToEngine()
     }
 
     fun stopMonitoring() {
         if (!isMonitoring) return
         isMonitoring = false
 
-        trafficJob?.cancel()
-        trafficJob = null
+        sampleJob?.cancel()
+        sampleJob = null
 
-        runCatching { connectivityManager.unregisterNetworkCallback(wifiCallback) }
-        runCatching { connectivityManager.unregisterNetworkCallback(cellularCallback) }
+        for (cb in callbacks) {
+            runCatching { connectivityManager.unregisterNetworkCallback(cb) }
+        }
+        callbacks.clear()
 
-        wifiNetwork = null
-        cellularNetwork = null
-        wifiCaps = null
-        cellularCaps = null
-        wifiLink = null
-        cellularLink = null
-        wifiConnections.set(0)
-        cellularConnections.set(0)
-        onLanesChanged?.invoke(null)
+        synchronized(lock) {
+            links.clear()
+            capsMap.clear()
+        }
 
+        onNetworksChanged?.invoke(emptyList())
         _speedMetrics.value = SpeedMetrics()
-        publishInterfaceStats()
+        _dualLaneStats.update {
+            it.copy(
+                wifi = NetworkInterfaceStats(NAME_WIFI, false, 0, "—", 0, 0.0, 0, 0.0, 0, "idle"),
+                cellular = NetworkInterfaceStats("Mobile Data", false, 0, "—", 0, 0.0, 0, 0.0, 0, "idle")
+            )
+        }
     }
 
     fun setEnabled(enabled: Boolean) {
         _dualLaneStats.update { it.copy(enabled = enabled) }
+        applyEngineMode()
+        pushNetworksToEngine()
     }
 
     fun setMode(mode: DualLaneMode) {
         _dualLaneStats.update { it.copy(mode = mode) }
+        applyEngineMode()
     }
 
     fun setSpeedTestState(running: Boolean, resultMbps: Double? = _dualLaneStats.value.lastTestResultMbps) {
@@ -275,274 +197,274 @@ class DualLaneNetworkManager(context: Context) {
         }
     }
 
-    fun getWifiNetwork(): Network? = wifiNetwork
-    fun getCellularNetwork(): Network? = cellularNetwork
+    fun getWifiNetwork(): Network? = currentTracked().firstOrNull {
+        it.transport == NetworkCapabilities.TRANSPORT_WIFI
+    }?.network
+
+    fun getCellularNetwork(): Network? = currentTracked().firstOrNull {
+        it.transport == NetworkCapabilities.TRANSPORT_CELLULAR
+    }?.network
 
     fun getUnderlyingNetworksArray(): Array<Network>? {
-        val list = ArrayList<Network>(2)
-        wifiNetwork?.let { list.add(it) }
-        cellularNetwork?.let { list.add(it) }
+        val list = currentTracked().map { it.network }
         return if (list.isEmpty()) null else list.toTypedArray()
     }
 
-    private fun notifyUnderlyingNetworks() {
-        onLanesChanged?.invoke(getUnderlyingNetworksArray())
-    }
-
-    fun recordLaneFailure(lane: LaneType) {
-        val until = System.currentTimeMillis() + LANE_PENALTY_MS
-        when (lane) {
-            LaneType.WIFI -> wifiPenaltyUntilMs.set(until)
-            LaneType.CELLULAR -> cellularPenaltyUntilMs.set(until)
-            LaneType.DEFAULT -> Unit
+    fun currentTracked(): List<TrackedLink> {
+        val (snapshot, capsSnap) = synchronized(lock) {
+            links.toList() to HashMap(capsMap)
         }
-    }
-
-    fun recordLaneSuccess(lane: LaneType) {
-        when (lane) {
-            LaneType.WIFI -> wifiPenaltyUntilMs.set(0L)
-            LaneType.CELLULAR -> cellularPenaltyUntilMs.set(0L)
-            LaneType.DEFAULT -> Unit
-        }
-    }
-
-    fun recordConnectionStart(lane: LaneType) {
-        when (lane) {
-            LaneType.WIFI -> wifiConnections.incrementAndGet()
-            LaneType.CELLULAR -> cellularConnections.incrementAndGet()
-            LaneType.DEFAULT -> Unit
-        }
-    }
-
-    fun recordConnectionEnd(lane: LaneType) {
-        when (lane) {
-            LaneType.WIFI -> wifiConnections.updateAndGet { (it - 1).coerceAtLeast(0) }
-            LaneType.CELLULAR -> cellularConnections.updateAndGet { (it - 1).coerceAtLeast(0) }
-            LaneType.DEFAULT -> Unit
-        }
-    }
-
-    fun recordBytes(lane: LaneType, rxBytes: Long, txBytes: Long) {
-        when (lane) {
-            LaneType.WIFI -> {
-                if (rxBytes > 0) wifiRxBytes.addAndGet(rxBytes)
-                if (txBytes > 0) wifiTxBytes.addAndGet(txBytes)
+        val seen = HashMap<String, Int>()
+        return snapshot.map { (network, info) ->
+            val (transport, lp) = info
+            val base = when (transport) {
+                NetworkCapabilities.TRANSPORT_WIFI -> NAME_WIFI
+                NetworkCapabilities.TRANSPORT_ETHERNET -> NAME_ETH
+                else -> NAME_CELL
             }
-            LaneType.CELLULAR -> {
-                if (rxBytes > 0) cellRxBytes.addAndGet(rxBytes)
-                if (txBytes > 0) cellTxBytes.addAndGet(txBytes)
+            val n = (seen[base] ?: 0) + 1
+            seen[base] = n
+            val name = if (n == 1) base else "$base $n"
+            val caps = capsSnap[network]
+            val subnets = if (transport == NetworkCapabilities.TRANSPORT_CELLULAR) {
+                emptyList()
+            } else {
+                lp?.linkAddresses.orEmpty().map { "${it.address.hostAddress}/${it.prefixLength}" }
             }
-            LaneType.DEFAULT -> {
-                // Attribute fallback default traffic to whichever lane is active
-                if (wifiNetwork != null) {
-                    if (rxBytes > 0) wifiRxBytes.addAndGet(rxBytes)
-                    if (txBytes > 0) wifiTxBytes.addAndGet(txBytes)
-                } else if (cellularNetwork != null) {
-                    if (rxBytes > 0) cellRxBytes.addAndGet(rxBytes)
-                    if (txBytes > 0) cellTxBytes.addAndGet(txBytes)
+            TrackedLink(
+                name = name,
+                transport = transport,
+                network = network,
+                caps = caps,
+                link = lp,
+                hasV4 = hasV4(lp),
+                hasV6 = hasV6(lp),
+                downKbps = (caps?.linkDownstreamBandwidthKbps ?: 0).coerceAtLeast(0),
+                subnets = subnets
+            )
+        }.filter { it.hasV4 || it.hasV6 }
+    }
+
+    fun applyEngineMode() {
+        val state = _dualLaneStats.value
+        runCatching {
+            // Auto IPv6: uses IPv6 only if every usable link supports it, otherwise RSTs IPv6 so
+            // Happy Eyeballs switches instantly to IPv4 and BOTH Wi-Fi + Mobile Data carry traffic.
+            netmerge.Netmerge.setIPv6Mode("auto")
+            if (!state.enabled) {
+                netmerge.Netmerge.setAutoWeights(false)
+                netmerge.Netmerge.setPrimaryOnly(NAME_WIFI)
+                return@runCatching
+            }
+            when (state.mode) {
+                DualLaneMode.SMART_BALANCE -> {
+                    // Automatically measures live speed of each link and assigns weightage dynamically.
+                    netmerge.Netmerge.setPrimaryOnly("")
+                    netmerge.Netmerge.setAutoWeights(true)
+                }
+                DualLaneMode.SPEED_BOOST -> {
+                    // Evenly splits parallel streams across all healthy lanes for peak aggregate speed.
+                    netmerge.Netmerge.setPrimaryOnly("")
+                    netmerge.Netmerge.setAutoWeights(false)
+                }
+                DualLaneMode.FAILOVER -> {
+                    // Keeps both links probed/warm; pins to Wi-Fi while healthy, instant failover on drop.
+                    netmerge.Netmerge.setAutoWeights(true)
+                    netmerge.Netmerge.setPrimaryOnly(NAME_WIFI)
                 }
             }
-        }
-    }
-
-    /**
-     * Returns an ordered list of candidate lanes (primary first, fallback second)
-     * according to the current [DualLaneMode] and lane health penalties:
-     * - [DualLaneMode.SPEED_BOOST] (Max Speed): least active connections, alternating on ties.
-     * - [DualLaneMode.SMART_BALANCE] (Priority): weighted by bandwidth, defaulting to ~3:1 Wi-Fi.
-     * - [DualLaneMode.FAILOVER] (Backup): Wi-Fi while healthy, else Cellular.
-     */
-    fun selectLaneCandidates(mode: DualLaneMode = _dualLaneStats.value.mode): List<LaneCandidate> {
-        val now = System.currentTimeMillis()
-        val wifi = wifiNetwork
-        val cell = cellularNetwork
-        val dualEnabled = _dualLaneStats.value.enabled
-
-        if (wifi == null && cell == null) {
-            return listOf(LaneCandidate(LaneType.DEFAULT, connectivityManager.activeNetwork))
-        }
-        if (wifi != null && cell == null) {
-            return listOf(LaneCandidate(LaneType.WIFI, wifi))
-        }
-        if (cell != null && wifi == null) {
-            return listOf(LaneCandidate(LaneType.CELLULAR, cell))
-        }
-
-        val wifiCand = LaneCandidate(LaneType.WIFI, wifi)
-        val cellCand = LaneCandidate(LaneType.CELLULAR, cell)
-
-        val wifiPenalized = now < wifiPenaltyUntilMs.get()
-        val cellPenalized = now < cellularPenaltyUntilMs.get()
-
-        if (!dualEnabled) {
-            return listOf(wifiCand, cellCand)
-        }
-
-        if (wifiPenalized && !cellPenalized) return listOf(cellCand, wifiCand)
-        if (cellPenalized && !wifiPenalized) return listOf(wifiCand, cellCand)
-
-        val pickWifiFirst = when (mode) {
-            DualLaneMode.SPEED_BOOST -> {
-                val wActive = wifiConnections.get()
-                val cActive = cellularConnections.get()
-                when {
-                    wActive < cActive -> true
-                    cActive < wActive -> false
-                    else -> (tieBreaker.getAndIncrement() and 1) == 0
-                }
-            }
-
-            DualLaneMode.SMART_BALANCE -> {
-                val wifiWeight = computePriorityWeight(wifiCaps, isWifi = true)
-                val cellWeight = computePriorityWeight(cellularCaps, isWifi = false)
-                val total = (wifiWeight + cellWeight).coerceAtLeast(1)
-                Random.nextInt(total) < wifiWeight
-            }
-
-            DualLaneMode.FAILOVER -> {
-                val wifiValidated = wifiCaps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: true
-                wifiValidated
-            }
-        }
-
-        return if (pickWifiFirst) listOf(wifiCand, cellCand) else listOf(cellCand, wifiCand)
-    }
-
-    fun selectNetwork(mode: DualLaneMode = _dualLaneStats.value.mode): Network? {
-        return selectLaneCandidates(mode).firstOrNull()?.network
-    }
-
-    fun bindSocket(socket: Socket, mode: DualLaneMode = _dualLaneStats.value.mode): Network? {
-        val candidate = selectLaneCandidates(mode).firstOrNull() ?: return null
-        val target = candidate.network ?: return null
-        return runCatching {
-            target.bindSocket(socket)
-            recordConnectionStart(candidate.type)
-            target
         }.onFailure {
-            Log.w(TAG, "Failed to bind TCP socket to ${candidate.type}", it)
-        }.getOrNull()
+            Log.d(TAG, "Engine mode not ready yet: ${it.message}")
+        }
+    }
+
+    fun pushNetworksToEngine() {
+        val tracked = currentTracked()
+        onNetworksChanged?.invoke(tracked)
+
+        val arr = JSONArray()
+        for (item in tracked) {
+            val obj = JSONObject()
+                .put("name", item.name)
+                .put("handle", item.network.networkHandle.toString())
+                .put("v4", item.hasV4)
+                .put("v6", item.hasV6)
+                .put("downKbps", item.downKbps.toDouble())
+                .put("subnets", JSONArray(item.subnets))
+            arr.put(obj)
+        }
+        runCatching {
+            netmerge.Netmerge.setNetworks(arr.toString())
+        }.onFailure {
+            Log.d(TAG, "setNetworks deferred: ${it.message}")
+        }
+
+        updateStatsFromEngine(tracked)
+    }
+
+    private fun startSamplingLoop() {
+        sampleJob?.cancel()
+        sampleJob = scope.launch {
+            while (isActive && isMonitoring) {
+                delay(1000)
+                updateStatsFromEngine(currentTracked())
+            }
+        }
+    }
+
+    private fun updateStatsFromEngine(tracked: List<TrackedLink>) {
+        val json = runCatching { netmerge.Netmerge.stats() }.getOrNull().orEmpty()
+        val engineMap = HashMap<String, JSONObject>()
+        if (json.isNotBlank()) {
+            runCatching {
+                val arr = JSONArray(json)
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    if (o.optBoolean("present", false)) {
+                        engineMap[o.optString("name")] = o
+                    }
+                }
+            }
+        }
+
+        val totalWeight = engineMap.values.sumOf { it.optDouble("weight", 0.0).coerceAtLeast(0.0) }
+
+        val wifiLink = tracked.firstOrNull { it.transport == NetworkCapabilities.TRANSPORT_WIFI }
+        val cellLink = tracked.firstOrNull { it.transport == NetworkCapabilities.TRANSPORT_CELLULAR }
+
+        val wifiObj = wifiLink?.let { engineMap[it.name] }
+        val cellObj = cellLink?.let { engineMap[it.name] }
+
+        val wifiDownMbps = bytesPerSecToMbps(wifiObj?.optDouble("rateIn", 0.0) ?: 0.0)
+        val wifiUpMbps = bytesPerSecToMbps(wifiObj?.optDouble("rateOut", 0.0) ?: 0.0)
+        val cellDownMbps = bytesPerSecToMbps(cellObj?.optDouble("rateIn", 0.0) ?: 0.0)
+        val cellUpMbps = bytesPerSecToMbps(cellObj?.optDouble("rateOut", 0.0) ?: 0.0)
+
+        val wifiWeightPct = weightPercent(wifiObj, totalWeight, fallbackCount = listOfNotNull(wifiObj, cellObj).size)
+        val cellWeightPct = weightPercent(cellObj, totalWeight, fallbackCount = listOfNotNull(wifiObj, cellObj).size)
+
+        val wifiStats = buildInterfaceStats(
+            displayName = "Wi-Fi",
+            link = wifiLink,
+            engineObj = wifiObj,
+            liveMbps = round1(wifiDownMbps + wifiUpMbps),
+            weightPercent = wifiWeightPct
+        )
+        val cellStats = buildInterfaceStats(
+            displayName = "Mobile Data",
+            link = cellLink,
+            engineObj = cellObj,
+            liveMbps = round1(cellDownMbps + cellUpMbps),
+            weightPercent = cellWeightPct
+        )
+
+        _speedMetrics.value = SpeedMetrics(
+            combinedMbps = round1(wifiDownMbps + cellDownMbps),
+            wifiMbps = round1(wifiDownMbps),
+            cellularMbps = round1(cellDownMbps),
+            uploadMbps = round1(wifiUpMbps + cellUpMbps),
+            latencyMs = estimateLatencyMs(wifiStats.probeStatus, cellStats.probeStatus)
+        )
+
+        _dualLaneStats.update {
+            it.copy(wifi = wifiStats, cellular = cellStats)
+        }
+    }
+
+    private fun buildInterfaceStats(
+        displayName: String,
+        link: TrackedLink?,
+        engineObj: JSONObject?,
+        liveMbps: Double,
+        weightPercent: Int
+    ): NetworkInterfaceStats {
+        if (link == null) {
+            return NetworkInterfaceStats(
+                name = displayName,
+                isConnected = false,
+                linkSpeedMbps = 0,
+                localIp = "—",
+                signalStrengthPercent = 0,
+                dataUsedMb = 0.0,
+                activeConnections = 0,
+                liveMbps = 0.0,
+                weightPercent = 0,
+                probeStatus = "offline"
+            )
+        }
+
+        val state4 = engineObj?.optString("state", "-") ?: "-"
+        val state6 = engineObj?.optString("state6", "-") ?: "-"
+        val probeStatus = when {
+            state4 == "up" || state6 == "up" -> "up"
+            state4 == "checking" || state6 == "checking" -> "checking"
+            state4 == "-" && state6 == "-" -> "checking"
+            else -> "no internet"
+        }
+
+        val bytesIn = engineObj?.optLong("bytesIn", 0L) ?: 0L
+        val bytesOut = engineObj?.optLong("bytesOut", 0L) ?: 0L
+        val active = engineObj?.optInt("active", 0) ?: 0
+
+        return NetworkInterfaceStats(
+            name = displayName,
+            isConnected = true,
+            linkSpeedMbps = (link.downKbps / 1000).coerceAtLeast(0),
+            localIp = extractIp(link.link),
+            signalStrengthPercent = extractSignalPercent(link.caps),
+            dataUsedMb = round1((bytesIn + bytesOut) / (1024.0 * 1024.0)),
+            activeConnections = active,
+            liveMbps = liveMbps,
+            weightPercent = weightPercent,
+            probeStatus = probeStatus
+        )
+    }
+
+    private fun weightPercent(obj: JSONObject?, totalWeight: Double, fallbackCount: Int): Int {
+        if (obj == null) return 0
+        if (totalWeight <= 0.0) return if (fallbackCount > 0) 100 / fallbackCount else 0
+        val w = obj.optDouble("weight", 0.0).coerceAtLeast(0.0)
+        return ((w / totalWeight) * 100.0).roundToInt().coerceIn(0, 100)
+    }
+
+    // Legacy socket binding helpers kept for compatibility with UnifiedNetworkEngineRepository speed test.
+    fun bindSocket(socket: Socket, mode: DualLaneMode = _dualLaneStats.value.mode): Network? {
+        val target = getWifiNetwork() ?: getCellularNetwork() ?: return null
+        return runCatching { target.bindSocket(socket); target }.getOrNull()
     }
 
     fun bindDatagramSocket(socket: DatagramSocket, mode: DualLaneMode = _dualLaneStats.value.mode): Network? {
-        val candidate = selectLaneCandidates(mode).firstOrNull() ?: return null
-        val target = candidate.network ?: return null
-        return runCatching {
-            target.bindSocket(socket)
-            recordConnectionStart(candidate.type)
-            target
-        }.onFailure {
-            Log.w(TAG, "Failed to bind UDP socket to ${candidate.type}", it)
-        }.getOrNull()
+        val target = getWifiNetwork() ?: getCellularNetwork() ?: return null
+        return runCatching { target.bindSocket(socket); target }.getOrNull()
     }
 
-    fun releaseSocketTrack(network: Network?) {
-        if (network == null) return
-        when (network) {
-            wifiNetwork -> recordConnectionEnd(LaneType.WIFI)
-            cellularNetwork -> recordConnectionEnd(LaneType.CELLULAR)
+    fun releaseSocketTrack(network: Network?) = Unit
+
+    private fun hasV4(lp: LinkProperties?): Boolean {
+        if (lp == null) return false
+        if (lp.linkAddresses.any { it.address is Inet4Address }) return true
+        // IPv6-only cellular with 464XLAT still carries IPv4 via CLAT.
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && lp.nat64Prefix != null
+    }
+
+    private fun hasV6(lp: LinkProperties?): Boolean {
+        if (lp == null) return false
+        return lp.linkAddresses.any {
+            val a = it.address
+            a is Inet6Address && !a.isLinkLocalAddress && !a.isLoopbackAddress &&
+                (a.address[0].toInt() and 0xfe) != 0xfc
         }
     }
 
-    private fun startTrafficSampling() {
-        trafficJob?.cancel()
-        trafficJob = scope.launch {
-            var prevWifiRx = wifiRxBytes.get()
-            var prevWifiTx = wifiTxBytes.get()
-            var prevCellRx = cellRxBytes.get()
-            var prevCellTx = cellTxBytes.get()
-            var prevTime = System.currentTimeMillis()
-
-            while (isActive && isMonitoring) {
-                delay(1000)
-
-                val now = System.currentTimeMillis()
-                val elapsedSec = ((now - prevTime).coerceAtLeast(200L)) / 1000.0
-
-                val currWifiRx = wifiRxBytes.get()
-                val currWifiTx = wifiTxBytes.get()
-                val currCellRx = cellRxBytes.get()
-                val currCellTx = cellTxBytes.get()
-
-                val dWifiRx = (currWifiRx - prevWifiRx).coerceAtLeast(0L)
-                val dWifiTx = (currWifiTx - prevWifiTx).coerceAtLeast(0L)
-                val dCellRx = (currCellRx - prevCellRx).coerceAtLeast(0L)
-                val dCellTx = (currCellTx - prevCellTx).coerceAtLeast(0L)
-
-                val wifiMbps = round1((dWifiRx * 8.0) / (elapsedSec * 1_000_000.0))
-                val cellMbps = round1((dCellRx * 8.0) / (elapsedSec * 1_000_000.0))
-                val uploadMbps = round1(((dWifiTx + dCellTx) * 8.0) / (elapsedSec * 1_000_000.0))
-                val combinedMbps = round1(wifiMbps + cellMbps)
-
-                val totalUsedWifiMb = round1((currWifiRx + currWifiTx) / (1024.0 * 1024.0))
-                val totalUsedMobileMb = round1((currCellRx + currCellTx) / (1024.0 * 1024.0))
-
-                _speedMetrics.value = SpeedMetrics(
-                    combinedMbps = combinedMbps,
-                    wifiMbps = wifiMbps,
-                    cellularMbps = cellMbps,
-                    uploadMbps = uploadMbps,
-                    latencyMs = estimateLatencyMs()
-                )
-
-                publishInterfaceStats(
-                    wifiUsedMb = totalUsedWifiMb,
-                    mobileUsedMb = totalUsedMobileMb
-                )
-
-                prevWifiRx = currWifiRx
-                prevWifiTx = currWifiTx
-                prevCellRx = currCellRx
-                prevCellTx = currCellTx
-                prevTime = now
-            }
-        }
-    }
-
-    private fun publishInterfaceStats(
-        wifiUsedMb: Double = _dualLaneStats.value.wifi.dataUsedMb,
-        mobileUsedMb: Double = _dualLaneStats.value.cellular.dataUsedMb
-    ) {
-        val wifiStats = NetworkInterfaceStats(
-            name = "Wi-Fi",
-            isConnected = wifiNetwork != null,
-            linkSpeedMbps = ((wifiCaps?.linkDownstreamBandwidthKbps ?: 0) / 1000).coerceAtLeast(0),
-            localIp = extractIpv4(wifiLink),
-            signalStrengthPercent = extractSignalPercent(wifiCaps),
-            dataUsedMb = wifiUsedMb,
-            activeConnections = wifiConnections.get()
-        )
-
-        val cellularStats = NetworkInterfaceStats(
-            name = "Mobile Data",
-            isConnected = cellularNetwork != null,
-            linkSpeedMbps = ((cellularCaps?.linkDownstreamBandwidthKbps ?: 0) / 1000).coerceAtLeast(0),
-            localIp = extractIpv4(cellularLink),
-            signalStrengthPercent = extractSignalPercent(cellularCaps),
-            dataUsedMb = mobileUsedMb,
-            activeConnections = cellularConnections.get()
-        )
-
-        _dualLaneStats.update { current ->
-            current.copy(
-                wifi = wifiStats,
-                cellular = cellularStats
-            )
-        }
-    }
-
-    private fun computePriorityWeight(caps: NetworkCapabilities?, isWifi: Boolean): Int {
-        // Duolane Priority-style: Wi-Fi defaults to ~3:1 over Mobile Data, scaled lightly by bandwidth
-        val base = if (isWifi) 3 else 1
-        val bwMbps = ((caps?.linkDownstreamBandwidthKbps ?: 0) / 1000).coerceIn(0, 500)
-        return if (bwMbps >= 10) (base * (bwMbps / 10)).coerceIn(base, 30) else base
-    }
-
-    private fun extractIpv4(link: LinkProperties?): String {
-        val addr = link?.linkAddresses
+    private fun extractIp(link: LinkProperties?): String {
+        val v4 = link?.linkAddresses
             ?.map { it.address }
             ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
-        return addr?.hostAddress ?: "—"
+        if (v4 != null) return v4.hostAddress ?: "—"
+        val v6 = link?.linkAddresses
+            ?.map { it.address }
+            ?.firstOrNull { it is Inet6Address && !it.isLinkLocalAddress && !it.isLoopbackAddress }
+        return v6?.hostAddress ?: "—"
     }
 
     private fun extractSignalPercent(caps: NetworkCapabilities?): Int {
@@ -561,16 +483,13 @@ class DualLaneNetworkManager(context: Context) {
         return if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 80 else 45
     }
 
-    private fun estimateLatencyMs(): Int {
-        val wifiReady = wifiNetwork != null
-        val cellReady = cellularNetwork != null
-        return when {
-            wifiReady && cellReady && _dualLaneStats.value.enabled -> 18
-            wifiReady -> 24
-            cellReady -> 38
-            else -> 0
-        }
+    private fun estimateLatencyMs(wifiStatus: String, cellStatus: String): Int = when {
+        wifiStatus == "up" && cellStatus == "up" && _dualLaneStats.value.enabled -> 18
+        wifiStatus == "up" -> 24
+        cellStatus == "up" -> 38
+        else -> 0
     }
 
+    private fun bytesPerSecToMbps(bytesPerSec: Double): Double = (bytesPerSec * 8.0) / 1_000_000.0
     private fun round1(value: Double): Double = (value * 10.0).roundToInt() / 10.0
 }

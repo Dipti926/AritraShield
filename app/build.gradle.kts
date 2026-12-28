@@ -44,8 +44,8 @@ android {
         applicationId = "com.aritrashield.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.2.0"
+        versionCode = 6
+        versionName = "2.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -55,20 +55,9 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
-        externalNativeBuild {
-            ndkBuild {
-                targets += "hev-socks5-tunnel"
-            }
-        }
     }
 
     ndkVersion = "29.0.14206865"
-
-    externalNativeBuild {
-        ndkBuild {
-            path = file("src/main/jni/Android.mk")
-        }
-    }
 
     signingConfigs {
         if (hasPersistentSigning) {
@@ -134,6 +123,7 @@ ksp {
 }
 
 dependencies {
+    implementation(files("libs/netmerge.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

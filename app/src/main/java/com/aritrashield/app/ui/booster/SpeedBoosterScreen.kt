@@ -239,7 +239,7 @@ fun SpeedBoosterScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         val resultText = stats.lastTestResultMbps?.let {
                             String.format(Locale.US, "%.1f Mbps peak", it)
-                        } ?: "Tap to simulate Dual-Lane throughput"
+                        } ?: "Tap to measure real Dual-Lane throughput"
                         Text(
                             text = resultText,
                             style = if (stats.lastTestResultMbps != null) {
@@ -326,9 +326,13 @@ private fun InterfaceCard(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "IP: ${stats.localIp}",
+                            text = "IP: ${stats.localIp} · ${stats.probeStatus.uppercase(Locale.US)}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = when (stats.probeStatus) {
+                                "up" -> Color(0xFF10B981)
+                                "no internet" -> Color(0xFFEF4444)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
@@ -337,7 +341,11 @@ private fun InterfaceCard(
                     color = accentColor.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        text = "${stats.linkSpeedMbps} Mbps",
+                        text = if (stats.liveMbps > 0.0) {
+                            String.format(Locale.US, "%.1f Mbps", stats.liveMbps)
+                        } else {
+                            "${stats.linkSpeedMbps} Mbps link"
+                        },
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = accentColor,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -351,18 +359,18 @@ private fun InterfaceCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Signal Strength",
+                        text = "Traffic Weight (Auto)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "${stats.signalStrengthPercent}%",
+                        text = "${stats.weightPercent}% share · Signal ${stats.signalStrengthPercent}%",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 LinearProgressIndicator(
-                    progress = { stats.signalStrengthPercent / 100f },
+                    progress = { stats.weightPercent / 100f },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)

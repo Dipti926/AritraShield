@@ -11,7 +11,7 @@ Built with **Kotlin 2.0**, **Jetpack Compose**, **Material 3 Expressive**, **Roo
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-10b981)](https://github.com/Dipti926/AritraShield)
 [![Material 3 Expressive](https://img.shields.io/badge/UI-Material%203%20Expressive-6366f1)](https://m3.material.io/)
 
-[Landing Page](https://dipti926.github.io/AritraShield/) · [Download v2.2.0](https://github.com/Dipti926/AritraShield/releases) · [Changelog](CHANGELOG.md) · [Report Bug](https://github.com/Dipti926/AritraShield/issues)
+[Landing Page](https://dipti926.github.io/AritraShield/) · [Download v2.3.0](https://github.com/Dipti926/AritraShield/releases) · [Changelog](CHANGELOG.md) · [Report Bug](https://github.com/Dipti926/AritraShield/issues)
 
 </div>
 
@@ -77,7 +77,7 @@ com.aritrashield.app
 ### Prerequisites
 - **JDK 17** or newer
 - **Android SDK 35** (`compileSdk = 35`, `minSdk = 26`, `targetSdk = 35`)
-- **Android NDK `29.0.14206865`** (builds vendored `hev-socks5-tunnel`)
+- **Android NDK `29.0.14206865`** + **Go `1.27+`** (builds `golib/` into `app/libs/netmerge.aar` via `scripts/build-go.sh`)
 - **Gradle 8.10.2** (via included `./gradlew`)
 
 ### Build Commands
@@ -85,11 +85,12 @@ com.aritrashield.app
 git clone https://github.com/Dipti926/AritraShield.git
 cd AritraShield
 
-# Debug APK
-./gradlew assembleDebug
+# 1. Build Go bonding engine AAR (runs gomobile bind)
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+./scripts/build-go.sh
 
-# Release APK
-./gradlew assembleRelease
+# 2. Debug & Release APKs
+./gradlew assembleDebug assembleRelease
 ```
 
 APKs are output to `app/build/outputs/apk/`.
@@ -99,17 +100,19 @@ APKs are output to `app/build/outputs/apk/`.
 ## 🗺️ Roadmap
 
 - [x] **Stage 1 (`v1.0.0`):** Gradle setup, GitHub Actions CI/CD, Material 3 Expressive 4-tab UI, Room DB, DataStore, and working Shizuku per-app firewall.
-- [x] **Stage 2 (`v2.0.0`):** Unified `VpnService`, `DualLaneNetworkManager`, and `DnsFilterEngine` wiring.
-- [x] **Stage 3 (`v2.1.0`):** Full-tunnel native `hev-socks5-tunnel` + async local SOCKS5 dual-lane proxy, real per-connection Wi-Fi + Mobile Data bonding, Private DNS compatibility fix, IPv4/CLAT `AAAA` suppression, DNS response cache, batched Room logging, persisted overrides, and accurate per-lane speed counters.
+- [x] **Stage 2 (`v2.0.0`):** Initial `VpnService`, `DualLaneNetworkManager`, and `DnsFilterEngine` wiring.
+- [x] **Stage 3 (`v2.1.x`–`v2.2.0`):** Persistent signing keystore, pure pass-through mode, and NetCordon-style 3-state per-app firewall (**Allow** / **Soft Allow** / **Block**).
+- [x] **Stage 4 (`v2.3.0`):** Replaced TUN/SOCKS5 bridge with the battle-tested MIT [`net-merge`](https://github.com/net-merge/android) Go bonding engine (`gVisor` + `tun2socks` + `android_setsocknetwork()`), automatic live speed-based weightage, per-family internet probes, QUIC flow balancing, 4 MB TCP `SO_SNDBUF` tuning, and instant IPv6→IPv4 fallback for CLAT/464XLAT cellular networks.
 
-### Notes on Private DNS & Speed
-- Opportunistic Private DNS ("Automatic") falls back cleanly when AritraShield is active. **Strict** Private DNS hostname mode works through the tunnel but bypasses AritraShield's local DNS AdBlocker.
-- Single TCP connections stay on one lane; multi-connection workloads (browsing, streaming segments, parallel downloads) benefit from both lanes.
+### Notes on Speed Bonding
+- Works best on multi-connection workloads (browsing, video streaming segments, cloud uploads, torrents, ADM/1DM, and **Ookla Speedtest in Multi mode**).
+- A single TCP connection stays on one lane at a time (splitting one connection across two links requires a remote aggregation server).
+- Because there is no remote proxy or fake DNS server, strict Private DNS (e.g., NextDNS) works seamlessly.
 
 ---
 
 ## 🤝 Acknowledgements
 
-- [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (MIT) by heiher for the native userspace lwIP TUN-to-SOCKS5 tunnel.
+- [net-merge/android](https://github.com/net-merge/android) (MIT) for the Go `gVisor` + `tun2socks` dual-lane bonding engine (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps for non-root privileged API access.
-- Inspired by [NetCordon](https://github.com/sachinmandawi/NetCordon) for per-app firewall UX and the public [duolane-app](https://github.com/duolaneapp/duolane-app) README/UX concepts (Duolane itself is closed-source).
+- Inspired by [NetCordon](https://github.com/sachinmandawi/NetCordon) for the 3-state per-app firewall UX and the public [duolaneapp.com](https://duolaneapp.com/) feature design (Duolane itself is closed-source).

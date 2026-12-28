@@ -12,8 +12,9 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Foreground service (Stage 2 VPN engine readiness) -->
+    <!-- Foreground service (VPN engine) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- Notifications & Battery Optimization -->
@@ -44,18 +45,18 @@
             </intent-filter>
         </activity>
 
-        <!-- Unified Dual-Lane + DNS AdBlock VpnService (Stage 2) -->
+        <!-- Unified Dual-Lane Bonding VpnService -->
         <service
             android:name=".engine.AritraShieldVpnService"
             android:exported="false"
-            android:foregroundServiceType="specialUse"
+            android:foregroundServiceType="systemExempted|specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Local VPN engine for dual-lane Wi-Fi/cellular bonding and DNS ad-blocking" />
+                android:value="Local VPN engine that bonds Wi-Fi and mobile data for speed and reliability" />
         </service>
 
         <!-- Shizuku Provider -->
