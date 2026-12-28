@@ -71,6 +71,12 @@ data class DualLaneStats(
     val lastTestResultMbps: Double? = null
 )
 
+enum class AppFirewallMode(val label: String, val shortLabel: String) {
+    ALLOW("Allow", "Allow"),
+    SOFT_ALLOW("Soft Allow", "Soft"),
+    BLOCK("Block", "Block")
+}
+
 data class FirewallAppInfo(
     val packageName: String,
     val uid: Int,
@@ -78,10 +84,12 @@ data class FirewallAppInfo(
     val isSystemApp: Boolean,
     val wifiAllowed: Boolean = true,
     val mobileAllowed: Boolean = true,
-    val backgroundBlocked: Boolean = false
+    val backgroundBlocked: Boolean = false,
+    val firewallMode: AppFirewallMode = AppFirewallMode.ALLOW
 ) {
-    val isFullyBlocked: Boolean get() = !wifiAllowed && !mobileAllowed
-    val isAnyBlocked: Boolean get() = !wifiAllowed || !mobileAllowed
+    val isFullyBlocked: Boolean get() = firewallMode == AppFirewallMode.BLOCK || (!wifiAllowed && !mobileAllowed)
+    val isSoftAllowed: Boolean get() = firewallMode == AppFirewallMode.SOFT_ALLOW
+    val isAnyBlocked: Boolean get() = firewallMode != AppFirewallMode.ALLOW || !wifiAllowed || !mobileAllowed
 }
 
 data class AdBlockStats(

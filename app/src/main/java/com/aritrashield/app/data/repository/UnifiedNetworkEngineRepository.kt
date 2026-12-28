@@ -89,12 +89,12 @@ class UnifiedNetworkEngineRepository(
                 database.blocklistDao().observeActiveDomainCount(),
                 dnsFilterEngine.activeDomainCount
             ) { enabled, blocked, allowed, dbDomains, memoryDomains ->
-                dnsFilterEngine.setEnabled(enabled)
+                dnsFilterEngine.setEnabled(false)
                 AdBlockStats(
-                    enabled = enabled,
-                    blockedToday = blocked,
-                    allowedToday = allowed,
-                    activeDomainsCount = maxOf(dbDomains, memoryDomains)
+                    enabled = false,
+                    blockedToday = 0L,
+                    allowedToday = 0L,
+                    activeDomainsCount = 0L
                 )
             }.collect { stats ->
                 _adBlockStats.value = stats

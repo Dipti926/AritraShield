@@ -13,5 +13,6 @@ data class AppRuleEntity(
     val wifiAllowed: Boolean = true,
     val mobileAllowed: Boolean = true,
     val backgroundBlocked: Boolean = false,
+    val firewallMode: String = "ALLOW",
     val updatedAt: Long = System.currentTimeMillis()
 )

@@ -2,6 +2,25 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.2.0] — 2026-12-28
+
+### Fixed
+- **Pure Dual-Lane pass-through VPN (AdBlock removed):** Removed local DNS interception, fake `10.111.222.2` DNS server, port 853 rejection, and `AAAA` suppression so apps, websites, and **strict Private DNS** (e.g. NextDNS) connect normally with zero interference while traffic is bonded across Wi-Fi and Mobile Data.
+- **Real public DNS & separate tunnel gateway:** Switched `VpnService.Builder` to real public DNS (`1.1.1.1`, `8.8.8.8`), `/30` TUN subnet (`10.111.222.1/30`), separate `hev-socks5-tunnel` gateway (`198.18.0.1`), and explicit IPv4 loopback binding (`127.0.0.1`) in `LocalSocksServer`.
+- **Direct IP literal connections:** Numeric IPv4/IPv6 destinations from `hev-socks5-tunnel` now use `InetAddress.getByAddress()` directly to eliminate unnecessary Java DNS lookups.
+- **Dual-Lane bonding & failover:** Outbound TCP and UDP flows are protected via `VpnService.protect()` and bound directly to Wi-Fi or Mobile Data (`Network.bindSocket()`), with automatic retry on the healthy lane on failure. *(Note: `duolaneapp/duolane-app` is closed-source; only its public README/UX design was referenced.)*
+
+### Added
+- **3-State Per-App Firewall (NetCordon-style):** Every app in the Firewall tab now has an expressive 3-option pill selector inspired by `sachinmandawi/NetCordon`:
+  - **Allow** — Full Wi-Fi & Mobile Data access (foreground and background).
+  - **Soft Allow** — Foreground only; restricts background networking, wakelocks, and standby bucket via Shizuku (`cmd netpolicy`, `cmd appops`, `am set-standby-bucket`).
+  - **Block** — Full network isolation (`cmd connectivity set-chain3-enabled true`, `set-package-networking-enabled false`, background/wakelock restrictions, and `iptables`/`ip6tables` DROP when UID 0).
+- Added **Soft Allow** filter chip and Room DB migration (`version = 2`) with JSON export/import support for `firewallMode`.
+- Renamed the 4th navigation tab to **Settings** while AdBlock is paused.
+
+### Signing
+- Signed with the persistent **AritraShield** keystore (`SHA-256: AD:93:6F:F6:DC:D8:09:28:CF:5B:38:DF:F7:DC:DE:61:D8:24:7D:E2:7F:19:9D:26:68:77:BD:5F:C6:2D:8F:1D`) — installs directly over `v2.1.1` (both debug and release) with data preserved.
+
 ## [v2.1.1] — 2026-12-28
 
 ### Fixed

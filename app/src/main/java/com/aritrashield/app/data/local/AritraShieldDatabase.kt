@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
         DnsLogEntity::class,
         BlocklistEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AritraShieldDatabase : RoomDatabase() {

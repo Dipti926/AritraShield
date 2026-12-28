@@ -11,7 +11,7 @@ Built with **Kotlin 2.0**, **Jetpack Compose**, **Material 3 Expressive**, **Roo
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-10b981)](https://github.com/Dipti926/AritraShield)
 [![Material 3 Expressive](https://img.shields.io/badge/UI-Material%203%20Expressive-6366f1)](https://m3.material.io/)
 
-[Landing Page](https://dipti926.github.io/AritraShield/) · [Download v2.1.1](https://github.com/Dipti926/AritraShield/releases) · [Changelog](CHANGELOG.md) · [Report Bug](https://github.com/Dipti926/AritraShield/issues)
+[Landing Page](https://dipti926.github.io/AritraShield/) · [Download v2.2.0](https://github.com/Dipti926/AritraShield/releases) · [Changelog](CHANGELOG.md) · [Report Bug](https://github.com/Dipti926/AritraShield/issues)
 
 </div>
 

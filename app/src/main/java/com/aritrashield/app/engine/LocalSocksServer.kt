@@ -2,11 +2,6 @@ package com.aritrashield.app.engine
 
 import android.net.VpnService
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.EOFException
@@ -24,25 +19,24 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Local in-process SOCKS5 server (no-auth, TCP CONNECT + UDP ASSOCIATE) paired with
- * `hev-socks5-tunnel`.
+ * Pure pass-through local SOCKS5 server (no-auth, TCP CONNECT + UDP ASSOCIATE)
+ * paired with `hev-socks5-tunnel`.
  *
- * Every outbound connection is protected via [VpnService.protect] and bound directly
- * to the Wi-Fi or Mobile Data [android.net.Network] chosen by [DualLaneNetworkManager].
+ * No DNS interception, no port blocking, and no AdBlock rewriting — every TCP stream
+ * (including strict Private DNS / DoT on port 853) and every UDP datagram (including
+ * DNS on port 53 and QUIC/HTTP3) is protected via [VpnService.protect] and bound
+ * directly to the Wi-Fi or Mobile Data [android.net.Network] chosen by [DualLaneNetworkManager].
  */
 class LocalSocksServer(
     private val vpnService: VpnService,
-    private val dualLaneManager: DualLaneNetworkManager,
-    private val dnsFilterEngine: DnsFilterEngine,
-    private val virtualDnsIp: String = "10.111.222.2"
+    private val dualLaneManager: DualLaneNetworkManager
 ) {
     companion object {
         private const val TAG = "LocalSocksServer"
         private const val CONNECT_TIMEOUT_MS = 5000
         private const val UDP_IDLE_TIMEOUT_MS = 30_000
         private const val COPY_BUFFER_SIZE = 32 * 1024
-        private const val DNS_PORT = 53
-        private const val DOT_PORT = 853
+        private val LOOPBACK_IPV4: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
     }
 
     private val running = AtomicBoolean(false)
@@ -50,7 +44,6 @@ class LocalSocksServer(
     private val executor = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "aritrashield-socks").apply { isDaemon = true }
     }
-    private val dnsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     var port: Int = 0
@@ -60,7 +53,7 @@ class LocalSocksServer(
         if (running.getAndSet(true)) return port
         val server = ServerSocket()
         server.reuseAddress = true
-        server.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 128)
+        server.bind(InetSocketAddress(LOOPBACK_IPV4, 0), 256)
         serverSocket = server
         port = server.localPort
 
@@ -86,7 +79,6 @@ class LocalSocksServer(
         if (!running.getAndSet(false)) return
         runCatching { serverSocket?.close() }
         serverSocket = null
-        dnsScope.cancel()
         executor.shutdownNow()
     }
 
@@ -111,7 +103,7 @@ class LocalSocksServer(
             val cmd = input.readUnsignedByte()
             input.readUnsignedByte() // RSV
             val atyp = input.readUnsignedByte()
-            val targetHost = readAddress(input, atyp) ?: run {
+            val targetAddr = readTargetAddress(input, atyp) ?: run {
                 sendReply(output, 0x08) // Address type not supported
                 return
             }
@@ -120,8 +112,8 @@ class LocalSocksServer(
             client.soTimeout = 0 // Long-lived tunnel
 
             when (cmd) {
-                0x01 -> handleTcpConnect(client, input, output, targetHost, targetPort)
-                0x03 -> handleUdpAssociate(client, input, output)
+                0x01 -> handleTcpConnect(client, input, output, targetAddr, targetPort)
+                0x03 -> handleUdpAssociate(input, output)
                 else -> sendReply(output, 0x07) // Command not supported
             }
         } catch (_: EOFException) {
@@ -135,30 +127,18 @@ class LocalSocksServer(
         }
     }
 
+    private sealed class TargetAddr {
+        data class Literal(val address: InetAddress) : TargetAddr()
+        data class Domain(val host: String) : TargetAddr()
+    }
+
     private fun handleTcpConnect(
         client: Socket,
         clientIn: DataInputStream,
         clientOut: OutputStream,
-        targetHost: String,
+        target: TargetAddr,
         targetPort: Int
     ) {
-        // Fast-reject Private DNS (DoT :853) probes to our virtual DNS IP so opportunistic mode falls back cleanly
-        if (targetHost == virtualDnsIp && targetPort == DOT_PORT) {
-            sendReply(clientOut, 0x05)
-            return
-        }
-        if (targetHost == virtualDnsIp && targetPort != DNS_PORT) {
-            sendReply(clientOut, 0x05)
-            return
-        }
-
-        // Intercept TCP DNS queries locally
-        if (targetPort == DNS_PORT) {
-            sendReply(clientOut, 0x00)
-            handleTcpDns(clientIn, clientOut)
-            return
-        }
-
         val candidates = dualLaneManager.selectLaneCandidates()
         var remoteSocket: Socket? = null
         var activeLane = LaneType.DEFAULT
@@ -169,7 +149,15 @@ class LocalSocksServer(
                 vpnService.protect(sock)
                 candidate.network?.bindSocket(sock)
                 sock.tcpNoDelay = true
-                sock.connect(InetSocketAddress(targetHost, targetPort), CONNECT_TIMEOUT_MS)
+                val socketAddr = when (target) {
+                    is TargetAddr.Literal -> InetSocketAddress(target.address, targetPort)
+                    is TargetAddr.Domain -> {
+                        val resolved = candidate.network?.getByName(target.host)
+                            ?: InetAddress.getByName(target.host)
+                        InetSocketAddress(resolved, targetPort)
+                    }
+                }
+                sock.connect(socketAddr, CONNECT_TIMEOUT_MS)
                 remoteSocket = sock
                 activeLane = candidate.type
                 dualLaneManager.recordLaneSuccess(activeLane)
@@ -177,7 +165,7 @@ class LocalSocksServer(
             } catch (ex: Exception) {
                 runCatching { sock.close() }
                 dualLaneManager.recordLaneFailure(candidate.type)
-                Log.d(TAG, "TCP connect $targetHost:$targetPort via ${candidate.type} failed: ${ex.message}")
+                Log.d(TAG, "TCP connect $target:$targetPort via ${candidate.type} failed: ${ex.message}")
             }
         }
 
@@ -216,37 +204,11 @@ class LocalSocksServer(
         }
     }
 
-    private fun handleTcpDns(clientIn: DataInputStream, clientOut: OutputStream) {
-        try {
-            while (running.get()) {
-                val queryLen = clientIn.readUnsignedShort()
-                if (queryLen <= 0 || queryLen > 4096) break
-                val query = ByteArray(queryLen)
-                clientIn.readFully(query)
-
-                val response = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                    dnsFilterEngine.resolve(query, vpnService, dualLaneManager)
-                }
-                synchronized(clientOut) {
-                    clientOut.write((response.size ushr 8) and 0xFF)
-                    clientOut.write(response.size and 0xFF)
-                    clientOut.write(response)
-                    clientOut.flush()
-                }
-            }
-        } catch (_: EOFException) {
-            // Normal end of TCP DNS stream
-        } catch (_: SocketException) {
-            // Closed
-        }
-    }
-
     private fun handleUdpAssociate(
-        controlSocket: Socket,
         controlIn: InputStream,
         controlOut: OutputStream
     ) {
-        val relaySocket = DatagramSocket(0, InetAddress.getLoopbackAddress())
+        val relaySocket = DatagramSocket(0, LOOPBACK_IPV4)
         val relayPort = relaySocket.localPort
         val reply = byteArrayOf(
             0x05, 0x00, 0x00, 0x01,
@@ -262,45 +224,20 @@ class LocalSocksServer(
 
         val relayTask = executor.submit {
             val buf = ByteArray(65_535)
-            var lastClientAddr: InetSocketAddress? = null
             try {
                 while (running.get() && associationAlive.get()) {
                     val pkt = DatagramPacket(buf, buf.size)
                     relaySocket.receive(pkt)
                     val clientAddr = InetSocketAddress(pkt.address, pkt.port)
-                    lastClientAddr = clientAddr
 
                     val parsed = parseSocksUdpHeader(pkt.data, pkt.length) ?: continue
-                    val dstHost = parsed.host
-                    val dstPort = parsed.port
-                    val payload = parsed.payload
+                    val key = "${clientAddr.port}|${parsed.cacheKey}|${parsed.port}"
 
-                    // Drop DoT/QUIC probes to virtual DNS
-                    if (dstHost == virtualDnsIp && dstPort == DOT_PORT) continue
-
-                    // Handle DNS asynchronously so slow queries never stall other datagrams
-                    if (dstPort == DNS_PORT) {
-                        val headerCopy = parsed.headerBytes
-                        dnsScope.launch {
-                            val dnsResp = dnsFilterEngine.resolve(payload, vpnService, dualLaneManager)
-                            val outBytes = ByteArray(headerCopy.size + dnsResp.size)
-                            System.arraycopy(headerCopy, 0, outBytes, 0, headerCopy.size)
-                            System.arraycopy(dnsResp, 0, outBytes, headerCopy.size, dnsResp.size)
-                            runCatching {
-                                synchronized(relaySocket) {
-                                    relaySocket.send(DatagramPacket(outBytes, outBytes.size, clientAddr))
-                                }
-                            }
-                        }
-                        continue
-                    }
-
-                    val key = "${clientAddr.port}|$dstHost|$dstPort"
                     val upstream = upstreams[key] ?: run {
                         val created = createUdpUpstream(
                             key = key,
-                            dstHost = dstHost,
-                            dstPort = dstPort,
+                            target = parsed.target,
+                            dstPort = parsed.port,
                             clientAddr = clientAddr,
                             headerBytes = parsed.headerBytes,
                             relaySocket = relaySocket,
@@ -318,17 +255,19 @@ class LocalSocksServer(
 
                     runCatching {
                         upstream.socket.send(
-                            DatagramPacket(payload, payload.size, upstream.remoteAddr)
+                            DatagramPacket(parsed.payload, parsed.payload.size, upstream.remoteAddr)
                         )
-                        dualLaneManager.recordBytes(upstream.lane, rxBytes = 0L, txBytes = payload.size.toLong())
+                        dualLaneManager.recordBytes(
+                            lane = upstream.lane,
+                            rxBytes = 0L,
+                            txBytes = parsed.payload.size.toLong()
+                        )
                     }
                 }
             } catch (_: SocketException) {
                 // Relay closed
             } catch (ex: Exception) {
                 if (associationAlive.get()) Log.d(TAG, "UDP relay error: ${ex.message}")
-            } finally {
-                lastClientAddr = null
             }
         }
 
@@ -357,7 +296,7 @@ class LocalSocksServer(
 
     private fun createUdpUpstream(
         key: String,
-        dstHost: String,
+        target: TargetAddr,
         dstPort: Int,
         clientAddr: InetSocketAddress,
         headerBytes: ByteArray,
@@ -371,7 +310,12 @@ class LocalSocksServer(
             vpnService.protect(sock)
             candidate.network?.bindSocket(sock)
             sock.soTimeout = UDP_IDLE_TIMEOUT_MS
-            val remoteAddr = InetSocketAddress(InetAddress.getByName(dstHost), dstPort)
+            val remoteInet = when (target) {
+                is TargetAddr.Literal -> target.address
+                is TargetAddr.Domain -> candidate.network?.getByName(target.host)
+                    ?: InetAddress.getByName(target.host)
+            }
+            val remoteAddr = InetSocketAddress(remoteInet, dstPort)
             val lane = candidate.type
             val upstream = UdpUpstream(sock, remoteAddr, lane)
 
@@ -403,13 +347,14 @@ class LocalSocksServer(
             upstream
         } catch (ex: Exception) {
             runCatching { sock.close() }
-            Log.d(TAG, "UDP upstream create failed for $dstHost:$dstPort: ${ex.message}")
+            Log.d(TAG, "UDP upstream create failed for $target:$dstPort: ${ex.message}")
             null
         }
     }
 
     private data class ParsedSocksUdp(
-        val host: String,
+        val target: TargetAddr,
+        val cacheKey: String,
         val port: Int,
         val headerBytes: ByteArray,
         val payload: ByteArray
@@ -421,12 +366,16 @@ class LocalSocksServer(
         if (frag != 0) return null
         val atyp = data[3].toInt() and 0xFF
         var pos = 4
-        val host = when (atyp) {
+        val target: TargetAddr
+        val cacheKey: String
+        when (atyp) {
             0x01 -> {
                 if (length < pos + 4 + 2) return null
-                val ip = "${data[pos].toInt() and 0xFF}.${data[pos + 1].toInt() and 0xFF}.${data[pos + 2].toInt() and 0xFF}.${data[pos + 3].toInt() and 0xFF}"
+                val bytes = data.copyOfRange(pos, pos + 4)
                 pos += 4
-                ip
+                val inet = InetAddress.getByAddress(bytes)
+                target = TargetAddr.Literal(inet)
+                cacheKey = inet.hostAddress ?: ""
             }
             0x03 -> {
                 if (length < pos + 1) return null
@@ -435,13 +384,16 @@ class LocalSocksServer(
                 if (length < pos + dLen + 2) return null
                 val domain = String(data, pos, dLen, Charsets.US_ASCII)
                 pos += dLen
-                domain
+                target = TargetAddr.Domain(domain)
+                cacheKey = domain
             }
             0x04 -> {
                 if (length < pos + 16 + 2) return null
                 val bytes = data.copyOfRange(pos, pos + 16)
                 pos += 16
-                InetAddress.getByAddress(bytes).hostAddress ?: return null
+                val inet = InetAddress.getByAddress(bytes)
+                target = TargetAddr.Literal(inet)
+                cacheKey = inet.hostAddress ?: ""
             }
             else -> return null
         }
@@ -449,26 +401,26 @@ class LocalSocksServer(
         pos += 2
         val header = data.copyOfRange(0, pos)
         val payload = data.copyOfRange(pos, length)
-        return ParsedSocksUdp(host, port, header, payload)
+        return ParsedSocksUdp(target, cacheKey, port, header, payload)
     }
 
-    private fun readAddress(input: DataInputStream, atyp: Int): String? {
+    private fun readTargetAddress(input: DataInputStream, atyp: Int): TargetAddr? {
         return when (atyp) {
             0x01 -> {
                 val b = ByteArray(4)
                 input.readFully(b)
-                "${b[0].toInt() and 0xFF}.${b[1].toInt() and 0xFF}.${b[2].toInt() and 0xFF}.${b[3].toInt() and 0xFF}"
+                TargetAddr.Literal(InetAddress.getByAddress(b))
             }
             0x03 -> {
                 val len = input.readUnsignedByte()
                 val b = ByteArray(len)
                 input.readFully(b)
-                String(b, Charsets.US_ASCII)
+                TargetAddr.Domain(String(b, Charsets.US_ASCII))
             }
             0x04 -> {
                 val b = ByteArray(16)
                 input.readFully(b)
-                InetAddress.getByAddress(b).hostAddress
+                TargetAddr.Literal(InetAddress.getByAddress(b))
             }
             else -> null
         }

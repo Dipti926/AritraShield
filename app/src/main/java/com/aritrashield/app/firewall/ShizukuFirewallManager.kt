@@ -171,10 +171,44 @@ class ShizukuFirewallManager(
     }
 
     /**
+     * Applies NetCordon-style 3-state per-app firewall policy:
+     * - [com.aritrashield.app.data.model.AppFirewallMode.ALLOW]: Full foreground + background access.
+     * - [com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW]: Foreground only (background blocked).
+     * - [com.aritrashield.app.data.model.AppFirewallMode.BLOCK]: Full network blackout.
+     */
+    suspend fun setAppFirewallMode(
+        app: FirewallAppInfo,
+        mode: com.aritrashield.app.data.model.AppFirewallMode
+    ): Boolean = withContext(Dispatchers.IO) {
+        val wifiAllowed = mode != com.aritrashield.app.data.model.AppFirewallMode.BLOCK
+        val mobileAllowed = mode != com.aritrashield.app.data.model.AppFirewallMode.BLOCK
+        val bgBlocked = mode != com.aritrashield.app.data.model.AppFirewallMode.ALLOW
+
+        appRuleDao.upsertRule(
+            AppRuleEntity(
+                packageName = app.packageName,
+                uid = app.uid,
+                appName = app.appName,
+                isSystemApp = app.isSystemApp,
+                wifiAllowed = wifiAllowed,
+                mobileAllowed = mobileAllowed,
+                backgroundBlocked = bgBlocked,
+                firewallMode = mode.name
+            )
+        )
+        applyIsolationMode(app.uid, app.packageName, mode)
+    }
+
+    /**
      * Toggles Wi-Fi access for a given app and persists the state in Room.
      */
     suspend fun setWifiAllowed(app: FirewallAppInfo, allowed: Boolean): Boolean =
         withContext(Dispatchers.IO) {
+            val mode = when {
+                !allowed && !app.mobileAllowed -> com.aritrashield.app.data.model.AppFirewallMode.BLOCK
+                !allowed || app.backgroundBlocked -> com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW
+                else -> com.aritrashield.app.data.model.AppFirewallMode.ALLOW
+            }
             appRuleDao.upsertRule(
                 AppRuleEntity(
                     packageName = app.packageName,
@@ -183,7 +217,8 @@ class ShizukuFirewallManager(
                     isSystemApp = app.isSystemApp,
                     wifiAllowed = allowed,
                     mobileAllowed = app.mobileAllowed,
-                    backgroundBlocked = app.backgroundBlocked
+                    backgroundBlocked = app.backgroundBlocked,
+                    firewallMode = mode.name
                 )
             )
             applyUidPolicy(
@@ -200,6 +235,11 @@ class ShizukuFirewallManager(
      */
     suspend fun setMobileAllowed(app: FirewallAppInfo, allowed: Boolean): Boolean =
         withContext(Dispatchers.IO) {
+            val mode = when {
+                !app.wifiAllowed && !allowed -> com.aritrashield.app.data.model.AppFirewallMode.BLOCK
+                !allowed || app.backgroundBlocked -> com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW
+                else -> com.aritrashield.app.data.model.AppFirewallMode.ALLOW
+            }
             appRuleDao.upsertRule(
                 AppRuleEntity(
                     packageName = app.packageName,
@@ -208,7 +248,8 @@ class ShizukuFirewallManager(
                     isSystemApp = app.isSystemApp,
                     wifiAllowed = app.wifiAllowed,
                     mobileAllowed = allowed,
-                    backgroundBlocked = app.backgroundBlocked
+                    backgroundBlocked = app.backgroundBlocked,
+                    firewallMode = mode.name
                 )
             )
             applyUidPolicy(
@@ -230,13 +271,18 @@ class ShizukuFirewallManager(
                         uid = app.uid,
                         appName = app.appName,
                         isSystemApp = false,
-                        wifiAllowed = app.wifiAllowed,
-                        mobileAllowed = app.mobileAllowed,
-                        backgroundBlocked = true
+                        wifiAllowed = true,
+                        mobileAllowed = true,
+                        backgroundBlocked = true,
+                        firewallMode = com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW.name
                     )
                 )
                 if (_status.value == ShizukuStatus.READY) {
-                    val ok = execShell("cmd netpolicy add restrict-background-blacklist ${app.uid}").first
+                    val ok = applyIsolationMode(
+                        app.uid,
+                        app.packageName,
+                        com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW
+                    )
                     if (ok) applied++
                 }
             }
@@ -250,13 +296,87 @@ class ShizukuFirewallManager(
 
             var allOk = true
             apps.forEach { app ->
-                val ok = execShell("cmd netpolicy remove restrict-background-blacklist ${app.uid}").first
+                val ok = applyIsolationMode(
+                    app.uid,
+                    app.packageName,
+                    com.aritrashield.app.data.model.AppFirewallMode.ALLOW
+                )
                 if (!ok) allOk = false
-                // Also remove chain3 block if supported on the device
-                execShell("cmd connectivity set-chain3-enabled false 2>/dev/null || true")
             }
             allOk
         }
+
+    /**
+     * Executes NetCordon-inspired Shizuku commands for [mode].
+     */
+    private fun applyIsolationMode(
+        uid: Int,
+        packageName: String,
+        mode: com.aritrashield.app.data.model.AppFirewallMode
+    ): Boolean {
+        if (_status.value != ShizukuStatus.READY) {
+            _diagnostics.value = _diagnostics.value.copy(
+                lastCommand = "Saved locally ($packageName -> ${mode.label})",
+                lastResult = "Rule queued — start Shizuku to enforce"
+            )
+            return false
+        }
+
+        val cmds = mutableListOf<String>()
+        val isRoot = _diagnostics.value.uid == 0
+
+        when (mode) {
+            com.aritrashield.app.data.model.AppFirewallMode.ALLOW -> {
+                cmds.add("cmd connectivity set-package-networking-enabled true $packageName")
+                cmds.add("cmd netpolicy remove restrict-background-blacklist $uid")
+                cmds.add("cmd appops set $packageName RUN_IN_BACKGROUND allow")
+                cmds.add("cmd appops set $packageName RUN_ANY_IN_BACKGROUND allow")
+                cmds.add("cmd appops set $packageName WAKE_LOCK allow")
+                cmds.add("am set-standby-bucket $packageName active")
+                if (isRoot) {
+                    cmds.add("iptables -D OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null || true")
+                    cmds.add("ip6tables -D OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null || true")
+                }
+            }
+            com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW -> {
+                // NetCordon SMART_SHIELD: allow foreground, restrict all background networking & wakelocks
+                cmds.add("cmd connectivity set-package-networking-enabled true $packageName")
+                cmds.add("cmd netpolicy add restrict-background-blacklist $uid")
+                cmds.add("cmd appops set $packageName RUN_IN_BACKGROUND ignore")
+                cmds.add("cmd appops set $packageName RUN_ANY_IN_BACKGROUND ignore")
+                cmds.add("cmd appops set $packageName WAKE_LOCK ignore")
+                cmds.add("am set-standby-bucket $packageName restricted")
+                cmds.add("cmd deviceidle whitelist -$packageName")
+                if (isRoot) {
+                    cmds.add("iptables -D OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null || true")
+                    cmds.add("ip6tables -D OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null || true")
+                }
+            }
+            com.aritrashield.app.data.model.AppFirewallMode.BLOCK -> {
+                // NetCordon TOTAL_BLACKOUT: full connectivity isolation
+                cmds.add("cmd connectivity set-chain3-enabled true")
+                cmds.add("cmd connectivity set-package-networking-enabled false $packageName")
+                cmds.add("cmd netpolicy add restrict-background-blacklist $uid")
+                cmds.add("cmd appops set $packageName RUN_IN_BACKGROUND ignore")
+                cmds.add("cmd appops set $packageName RUN_ANY_IN_BACKGROUND ignore")
+                cmds.add("cmd appops set $packageName WAKE_LOCK ignore")
+                cmds.add("am set-standby-bucket $packageName restricted")
+                cmds.add("cmd deviceidle whitelist -$packageName")
+                if (isRoot) {
+                    cmds.add("iptables -D OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null; iptables -I OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null")
+                    cmds.add("ip6tables -D OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null; ip6tables -I OUTPUT -m owner --uid-owner $uid -j DROP 2>/dev/null")
+                }
+            }
+        }
+
+        val combined = cmds.joinToString("; ")
+        val (success, output) = execShell(combined)
+        _diagnostics.value = _diagnostics.value.copy(
+            lastCommand = "$packageName -> ${mode.label}",
+            lastResult = if (success) "OK" else output.ifBlank { "Applied with warnings" }
+        )
+        return success
+    }
 
     /**
      * Applies per-app UID network restrictions asynchronously via Shizuku.
@@ -340,12 +460,13 @@ class ShizukuFirewallManager(
                     put("wifiAllowed", r.wifiAllowed)
                     put("mobileAllowed", r.mobileAllowed)
                     put("backgroundBlocked", r.backgroundBlocked)
+                    put("firewallMode", r.firewallMode)
                 }
             )
         }
         JSONObject().apply {
             put("app", "AritraShield")
-            put("version", 1)
+            put("version", 2)
             put("exportedAt", System.currentTimeMillis())
             put("rules", array)
         }.toString(2)
@@ -360,15 +481,27 @@ class ShizukuFirewallManager(
         val imported = mutableListOf<AppRuleEntity>()
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
+            val wifi = obj.optBoolean("wifiAllowed", true)
+            val mobile = obj.optBoolean("mobileAllowed", true)
+            val bg = obj.optBoolean("backgroundBlocked", false)
+            val mode = obj.optString(
+                "firewallMode",
+                when {
+                    !wifi && !mobile -> "BLOCK"
+                    bg -> "SOFT_ALLOW"
+                    else -> "ALLOW"
+                }
+            )
             imported.add(
                 AppRuleEntity(
                     packageName = obj.getString("packageName"),
                     uid = obj.optInt("uid", 0),
                     appName = obj.optString("appName", obj.getString("packageName")),
                     isSystemApp = obj.optBoolean("isSystemApp", false),
-                    wifiAllowed = obj.optBoolean("wifiAllowed", true),
-                    mobileAllowed = obj.optBoolean("mobileAllowed", true),
-                    backgroundBlocked = obj.optBoolean("backgroundBlocked", false)
+                    wifiAllowed = wifi,
+                    mobileAllowed = mobile,
+                    backgroundBlocked = bg,
+                    firewallMode = mode
                 )
             )
         }

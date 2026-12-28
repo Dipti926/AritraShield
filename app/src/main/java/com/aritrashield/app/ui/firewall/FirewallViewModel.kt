@@ -21,6 +21,7 @@ enum class AppFilterChip(val label: String) {
     ALL("All"),
     USER("User"),
     SYSTEM("System"),
+    SOFT_ALLOW("Soft Allow"),
     BLOCKED("Blocked"),
     ALLOWED("Allowed")
 }
@@ -61,10 +62,20 @@ class FirewallViewModel(
         val merged = installed.map { app ->
             val saved = rulesByPkg[app.packageName]
             if (saved != null) {
+                val parsedMode = runCatching {
+                    com.aritrashield.app.data.model.AppFirewallMode.valueOf(saved.firewallMode)
+                }.getOrElse {
+                    when {
+                        !saved.wifiAllowed && !saved.mobileAllowed -> com.aritrashield.app.data.model.AppFirewallMode.BLOCK
+                        saved.backgroundBlocked -> com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW
+                        else -> com.aritrashield.app.data.model.AppFirewallMode.ALLOW
+                    }
+                }
                 app.copy(
                     wifiAllowed = saved.wifiAllowed,
                     mobileAllowed = saved.mobileAllowed,
-                    backgroundBlocked = saved.backgroundBlocked
+                    backgroundBlocked = saved.backgroundBlocked,
+                    firewallMode = parsedMode
                 )
             } else {
                 app
@@ -81,8 +92,9 @@ class FirewallViewModel(
                 AppFilterChip.ALL -> true
                 AppFilterChip.USER -> !app.isSystemApp
                 AppFilterChip.SYSTEM -> app.isSystemApp
-                AppFilterChip.BLOCKED -> app.isAnyBlocked
-                AppFilterChip.ALLOWED -> !app.isAnyBlocked
+                AppFilterChip.SOFT_ALLOW -> app.firewallMode == com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW
+                AppFilterChip.BLOCKED -> app.firewallMode == com.aritrashield.app.data.model.AppFirewallMode.BLOCK
+                AppFilterChip.ALLOWED -> app.firewallMode == com.aritrashield.app.data.model.AppFirewallMode.ALLOW
             }
             matchesQuery && matchesFilter
         }
@@ -106,6 +118,15 @@ class FirewallViewModel(
 
     fun selectFilter(filter: AppFilterChip) {
         _selectedFilter.value = filter
+    }
+
+    fun setFirewallMode(app: FirewallAppInfo, mode: com.aritrashield.app.data.model.AppFirewallMode) {
+        viewModelScope.launch {
+            val applied = shizukuManager.setAppFirewallMode(app, mode)
+            if (!applied && shizukuStatus.value != ShizukuStatus.READY) {
+                _feedbackMessage.value = "Saved ${app.appName} as ${mode.label} (start Shizuku to enforce)"
+            }
+        }
     }
 
     fun toggleWifi(app: FirewallAppInfo, allowed: Boolean) {

@@ -29,14 +29,12 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Unified foreground [VpnService] for AritraShield v2.1+.
+ * Pure Dual-Lane Speed Booster foreground [VpnService] for AritraShield v2.2+.
  *
- * Uses a full-tunnel IPv4 VPN (`0.0.0.0/0`) backed by the native `hev-socks5-tunnel`
- * (lwIP userspace TCP/IP + UDP) feeding an in-process [LocalSocksServer].
- *
- * Every outbound connection is protected and bound directly to either Wi-Fi or Mobile Data
- * by [DualLaneNetworkManager], while all DNS (UDP & TCP port 53) is handled asynchronously
- * by [DnsFilterEngine] with fast AAAA suppression so traffic stays bonded over IPv4/CLAT.
+ * Uses a full-tunnel IPv4 VPN (`0.0.0.0/0`) backed by `hev-socks5-tunnel` and our
+ * pass-through [LocalSocksServer] with real public DNS (`1.1.1.1`, `8.8.8.8`) and
+ * zero DNS/DoT interception so websites, apps, and strict Private DNS (e.g. NextDNS)
+ * work seamlessly while traffic is bonded across Wi-Fi and Mobile Data.
  */
 class AritraShieldVpnService : VpnService() {
 
@@ -49,7 +47,7 @@ class AritraShieldVpnService : VpnService() {
         private const val NOTIFICATION_ID = 2001
 
         private const val TUN_ADDRESS = "10.111.222.1"
-        private const val TUN_DNS_SERVER = "10.111.222.2"
+        private const val HEV_GATEWAY_IPV4 = "198.18.0.1"
         private const val TUN_MTU = 8500
 
         private val _engineState = MutableStateFlow(EngineState.STOPPED)
@@ -101,9 +99,8 @@ class AritraShieldVpnService : VpnService() {
             return
         }
         _engineState.value = EngineState.STARTING
-        startAsForeground(buildNotification(combinedMbps = 0.0, blockedAds = 0L))
+        startAsForeground(buildNotification(combinedMbps = 0.0))
 
-        // Start lane monitoring first so underlying networks are known as soon as the tunnel comes up
         app.dualLaneNetworkManager.onLanesChanged = { networks ->
             runCatching { setUnderlyingNetworks(networks) }
         }
@@ -111,9 +108,7 @@ class AritraShieldVpnService : VpnService() {
 
         val server = LocalSocksServer(
             vpnService = this,
-            dualLaneManager = app.dualLaneNetworkManager,
-            dnsFilterEngine = app.dnsFilterEngine,
-            virtualDnsIp = TUN_DNS_SERVER
+            dualLaneManager = app.dualLaneNetworkManager
         )
         val socksPort = runCatching { server.start() }.getOrElse { ex ->
             Log.e(TAG, "Failed to start local SOCKS5 server", ex)
@@ -130,9 +125,10 @@ class AritraShieldVpnService : VpnService() {
             Builder()
                 .setSession("AritraShield Dual-Lane Engine")
                 .setMtu(TUN_MTU)
-                .addAddress(TUN_ADDRESS, 24)
+                .addAddress(TUN_ADDRESS, 30)
                 .addRoute("0.0.0.0", 0)
-                .addDnsServer(TUN_DNS_SERVER)
+                .addDnsServer("1.1.1.1")
+                .addDnsServer("8.8.8.8")
                 .setBlocking(true)
                 .apply {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -183,10 +179,6 @@ class AritraShieldVpnService : VpnService() {
             return
         }
 
-        serviceScope.launch {
-            app.dnsFilterEngine.loadCachedBlocklists()
-        }
-
         _engineState.value = EngineState.RUNNING
         startNotificationUpdater()
         Log.i(TAG, "AritraShield Dual-Lane Engine started (SOCKS5 127.0.0.1:$socksPort, MTU $TUN_MTU)")
@@ -199,7 +191,6 @@ class AritraShieldVpnService : VpnService() {
         notificationJob?.cancel()
         notificationJob = null
 
-        // Stop native tunnel BEFORE closing tunInterface (hev does not close external fd)
         runCatching {
             if (TProxyService.TProxyIsRunning()) {
                 TProxyService.TProxyStopService()
@@ -223,12 +214,13 @@ class AritraShieldVpnService : VpnService() {
 
     private fun writeHevConfig(socksPort: Int): File {
         val configFile = File(cacheDir, "hev-tunnel.yml")
+        val logFile = File(cacheDir, "hev-tunnel.log")
         val yaml = """
             tunnel:
               name: tun0
               mtu: $TUN_MTU
               multi-queue: false
-              ipv4: $TUN_ADDRESS
+              ipv4: $HEV_GATEWAY_IPV4
               icmp: 'off'
             socks5:
               port: $socksPort
@@ -238,7 +230,9 @@ class AritraShieldVpnService : VpnService() {
               task-stack-size: 86016
               tcp-buffer-size: 65536
               connect-timeout: 5000
-              read-write-timeout: 60000
+              tcp-read-write-timeout: 300000
+              udp-read-write-timeout: 60000
+              log-file: '${logFile.absolutePath}'
               log-level: warn
         """.trimIndent()
         configFile.writeText(yaml)
@@ -251,8 +245,7 @@ class AritraShieldVpnService : VpnService() {
         notificationJob = serviceScope.launch {
             while (isActive && _engineState.value == EngineState.RUNNING) {
                 val speed = app.dualLaneNetworkManager.speedMetrics.value.combinedMbps
-                val blocked = app.dnsFilterEngine.getSessionBlockedCount()
-                manager?.notify(NOTIFICATION_ID, buildNotification(speed, blocked))
+                manager?.notify(NOTIFICATION_ID, buildNotification(speed))
                 delay(1500)
             }
         }
@@ -270,7 +263,7 @@ class AritraShieldVpnService : VpnService() {
         }
     }
 
-    private fun buildNotification(combinedMbps: Double, blockedAds: Long): Notification {
+    private fun buildNotification(combinedMbps: Double): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
@@ -295,7 +288,7 @@ class AritraShieldVpnService : VpnService() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("AritraShield Active · $speedText")
-            .setContentText("Ads blocked: $blockedAds · Dual-Lane & DNS Protection running")
+            .setContentText("Dual-Lane Wi-Fi + Mobile Data bonding running")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -307,10 +300,10 @@ class AritraShieldVpnService : VpnService() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "AritraShield Unified Engine",
+            "AritraShield Dual-Lane Engine",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Persistent status for Dual-Lane Speed Booster and DNS AdBlocker"
+            description = "Persistent status for Dual-Lane Wi-Fi + Mobile Data bonding"
             setShowBadge(false)
         }
         val manager = getSystemService(NotificationManager::class.java)

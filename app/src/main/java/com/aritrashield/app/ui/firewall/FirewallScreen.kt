@@ -57,11 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.aritrashield.app.data.model.AppFirewallMode
 import com.aritrashield.app.data.model.FirewallAppInfo
 import com.aritrashield.app.data.model.ShizukuStatus
 import com.aritrashield.app.firewall.AppIconKey
-import com.aritrashield.app.ui.components.ExpressiveTogglePill
 import com.aritrashield.app.ui.components.ShizukuStatusBanner
+import androidx.compose.ui.graphics.Color
 
 @Composable
 fun FirewallScreen(
@@ -72,8 +73,7 @@ fun FirewallScreen(
     shizukuStatus: ShizukuStatus,
     onSearchQueryChange: (String) -> Unit,
     onSelectFilter: (AppFilterChip) -> Unit,
-    onToggleWifi: (FirewallAppInfo, Boolean) -> Unit,
-    onToggleMobile: (FirewallAppInfo, Boolean) -> Unit,
+    onSetFirewallMode: (FirewallAppInfo, AppFirewallMode) -> Unit,
     onBlockAllBackground: () -> Unit,
     onResetRules: () -> Unit,
     onExportJson: ((String) -> Unit) -> Unit,
@@ -251,8 +251,7 @@ fun FirewallScreen(
                 items(apps, key = { it.packageName }) { app ->
                     FirewallAppRow(
                         app = app,
-                        onToggleWifi = { onToggleWifi(app, it) },
-                        onToggleMobile = { onToggleMobile(app, it) }
+                        onSetMode = { onSetFirewallMode(app, it) }
                     )
                 }
             }
@@ -328,76 +327,128 @@ fun FirewallScreen(
 @Composable
 private fun FirewallAppRow(
     app: FirewallAppInfo,
-    onToggleWifi: (Boolean) -> Unit,
-    onToggleMobile: (Boolean) -> Unit
+    onSetMode: (AppFirewallMode) -> Unit
 ) {
+    val modeLabel = when (app.firewallMode) {
+        AppFirewallMode.ALLOW -> "Full access"
+        AppFirewallMode.SOFT_ALLOW -> "Foreground only · Background blocked"
+        AppFirewallMode.BLOCK -> "All connections blocked"
+    }
+    val modeColor = when (app.firewallMode) {
+        AppFirewallMode.ALLOW -> Color(0xFF10B981)
+        AppFirewallMode.SOFT_ALLOW -> Color(0xFFF59E0B)
+        AppFirewallMode.BLOCK -> Color(0xFFEF4444)
+    }
+
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AsyncImage(
-                model = AppIconKey(app.packageName),
-                contentDescription = app.appName,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AsyncImage(
+                    model = AppIconKey(app.packageName),
+                    contentDescription = app.appName,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = app.appName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (app.isSystemApp) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Text(
+                                    text = "SYS",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = app.appName,
-                        style = MaterialTheme.typography.titleMedium,
+                        text = modeLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = modeColor,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (app.isSystemApp) {
+                    Text(
+                        text = app.packageName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // 3-State Expressive Selector: Allow | Soft Allow (FG Only) | Block
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AppFirewallMode.entries.forEach { mode ->
+                        val selected = app.firewallMode == mode
+                        val pillColor = when {
+                            !selected -> Color.Transparent
+                            mode == AppFirewallMode.ALLOW -> Color(0xFF10B981)
+                            mode == AppFirewallMode.SOFT_ALLOW -> Color(0xFFF59E0B)
+                            else -> Color(0xFFEF4444)
+                        }
+                        val textColor = when {
+                            selected -> Color.White
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                         Surface(
+                            onClick = { onSetMode(mode) },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            color = pillColor,
+                            modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "SYS",
+                                text = mode.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
                             )
                         }
                     }
                 }
-                Text(
-                    text = app.packageName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExpressiveTogglePill(
-                    checked = app.wifiAllowed,
-                    onCheckedChange = onToggleWifi,
-                    icon = Icons.Rounded.Wifi,
-                    contentDescription = "Toggle Wi-Fi for ${app.appName}"
-                )
-                ExpressiveTogglePill(
-                    checked = app.mobileAllowed,
-                    onCheckedChange = onToggleMobile,
-                    icon = Icons.Rounded.SignalCellularAlt,
-                    contentDescription = "Toggle Mobile Data for ${app.appName}"
-                )
             }
         }
     }

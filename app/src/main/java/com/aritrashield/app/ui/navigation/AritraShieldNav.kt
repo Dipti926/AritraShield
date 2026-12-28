@@ -3,8 +3,8 @@ package com.aritrashield.app.ui.navigation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -46,7 +46,7 @@ enum class AritraShieldDestination(
     DASHBOARD("dashboard", "Home", Icons.Rounded.Home),
     FIREWALL("firewall", "Firewall", Icons.Rounded.Shield),
     BOOSTER("booster", "Booster", Icons.Rounded.Speed),
-    ADBLOCK("adblock", "AdBlock", Icons.Rounded.Block)
+    ADBLOCK("adblock", "Settings", Icons.Rounded.Settings)
 }
 
 @Composable
@@ -152,8 +152,7 @@ fun AritraShieldRoot(
                     shizukuStatus = shizukuStatus,
                     onSearchQueryChange = firewallViewModel::updateSearchQuery,
                     onSelectFilter = firewallViewModel::selectFilter,
-                    onToggleWifi = firewallViewModel::toggleWifi,
-                    onToggleMobile = firewallViewModel::toggleMobile,
+                    onSetFirewallMode = firewallViewModel::setFirewallMode,
                     onBlockAllBackground = firewallViewModel::blockAllBackground,
                     onResetRules = firewallViewModel::resetAllRules,
                     onExportJson = firewallViewModel::exportRules,
