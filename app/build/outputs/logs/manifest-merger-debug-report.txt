@@ -1,0 +1,474 @@
+-- Merging decision tree log ---
+provider#rikka.shizuku.ShizukuProvider
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:48:9-54:82
+	android:enabled
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:51:13-35
+	android:authorities
+		INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:50:13-59
+	android:multiprocess
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:53:13-41
+	android:exported
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:52:13-36
+	android:permission
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:54:13-79
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:49:13-57
+manifest
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:2:1-58:12
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:2:1-58:12
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:2:1-58:12
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:2:1-58:12
+MERGED from [androidx.navigation:navigation-common:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/8f0d6d3669634e40c4d8d91ac7016f8d/transformed/navigation-common-2.8.5/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.navigation:navigation-runtime:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/3701a56cd04bc262d0cd940751cb9438/transformed/navigation-runtime-2.8.5/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.navigation:navigation-common-ktx:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/565bbcca7a7370975b5f9c5aa129c58c/transformed/navigation-common-ktx-2.8.5/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.navigation:navigation-runtime-ktx:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/69190f4b6ee95bce2c57878355520ac1/transformed/navigation-runtime-ktx-2.8.5/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.navigation:navigation-compose:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/4823c241f907af080844265f7f11182c/transformed/navigation-compose-2.8.5/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.material3:material3-android:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/9b040973a164f6a44b46b10420675340/transformed/material3-release/AndroidManifest.xml:17:1-22:12
+MERGED from [io.coil-kt:coil-compose:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/8bc95c6ff354912d0859960794465663/transformed/coil-compose-2.7.0/AndroidManifest.xml:2:1-7:12
+MERGED from [io.coil-kt:coil-compose-base:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/2782a7bdabf60b273e8956a364774ff7/transformed/coil-compose-base-2.7.0/AndroidManifest.xml:2:1-7:12
+MERGED from [io.coil-kt:coil:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/d1e82b3f25f42695d1275031bfcd4605/transformed/coil-2.7.0/AndroidManifest.xml:2:1-7:12
+MERGED from [io.coil-kt:coil-base:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/ce4e8d1e234eb0cebd655edbe25741f8/transformed/coil-base-2.7.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.material:material-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/b172478b213b9e048d343f216fa53a1b/transformed/material-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.animation:animation-core-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/1bf8b0152ead6693e42294c08a95dfaf/transformed/animation-core-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.material:material-ripple-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/9da7aef9e0e3f21b0af2769f84edb674/transformed/material-ripple-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.animation:animation-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/94982f8a8023f371649a86cb42b26168/transformed/animation-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.foundation:foundation-layout-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/cd299d142899e8a414677b0854128a42/transformed/foundation-layout-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.foundation:foundation-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/8415114aec10a71d6de412e5717103f2/transformed/foundation-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-tooling-data-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/9a57c630d998f29504220e9f3a4ae769/transformed/ui-tooling-data-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-unit-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/6b0e6a31f4c4081005f9448a59b82185/transformed/ui-unit-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-geometry-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/697cbdfde510421462ed80017770dc1d/transformed/ui-geometry-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-util-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/57107d4744b938a86ed4028539ead744/transformed/ui-util-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-tooling-preview-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/f818821a9fa0d6c8fedb82275bfdb1e1/transformed/ui-tooling-preview-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.compose.ui:ui-graphics-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/f5b467ed593a6b552657af155f03c63e/transformed/ui-graphics-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-text-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/b651528f3e2caba5ba48e3854782ad47/transformed/ui-text-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:17:1-35:12
+MERGED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:17:1-35:12
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1dd3349df6e2d10dbc9413422ce3930a/transformed/lifecycle-livedata-core-2.8.7/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.savedstate:savedstate-ktx:1.2.1] /home/antigravity/.gradle/caches/8.10.2/transforms/01ff997252cc79684a62126afbe2153e/transformed/savedstate-ktx-1.2.1/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.savedstate:savedstate:1.2.1] /home/antigravity/.gradle/caches/8.10.2/transforms/41070c2b6b8b49acefe303292b3b0867/transformed/savedstate-1.2.1/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/fff3818785df2f96a0e903fb7866778c/transformed/lifecycle-viewmodel-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-runtime-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/b400132dba294ef7eca4367ba41eedb8/transformed/lifecycle-runtime-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1da33c6ff808530ce3c5faff8ffc29ab/transformed/lifecycle-viewmodel-ktx-2.8.7/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/e672b53b68bf8368edaaed77e1e201d2/transformed/lifecycle-viewmodel-savedstate-2.8.7/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/218ff0e487b99a30cd4efeb4960c61d4/transformed/lifecycle-runtime-compose-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/8fdda6a7b4e442d00729f4cec8d1ee09/transformed/lifecycle-runtime-ktx-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-compose-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/dfedeefac624282f900be155a48edf9d/transformed/lifecycle-viewmodel-compose-release/AndroidManifest.xml:2:1-7:12
+MERGED from [com.google.accompanist:accompanist-drawablepainter:0.32.0] /home/antigravity/.gradle/caches/8.10.2/transforms/dc6a9e087ec19dc7513294d8224cf587/transformed/accompanist-drawablepainter-0.32.0/AndroidManifest.xml:17:1-23:12
+MERGED from [androidx.compose.material:material-icons-extended-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/0574433aa25ce60fcab239df6902f6f6/transformed/material-icons-extended-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.material:material-icons-core-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/8518c9d8dd9cbc52e0bd380db3053b95/transformed/material-icons-core-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/62b12698562e0f765746c090561ba399/transformed/ui-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:17:1-28:12
+MERGED from [androidx.activity:activity-compose:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/ea9ec900f36d043b24e599b06e59b43d/transformed/activity-compose-1.9.3/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.activity:activity-ktx:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/01ebfd4c7a3471ab0122e62e6b933778/transformed/activity-ktx-1.9.3/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.activity:activity:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/1cbf1ac95318ef16a41531e1205f50cb/transformed/activity-1.9.3/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.autofill:autofill:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/1b05b0ae9b311d7d8b8cec1f1f5acf7c/transformed/autofill-1.0.0/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.graphics:graphics-path:1.0.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ae39cfc716c70667588d40189ab130b0/transformed/graphics-path-1.0.1/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.appcompat:appcompat-resources:1.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ebad81131b8ceddc45b5d07a8777167f/transformed/appcompat-resources-1.6.1/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] /home/antigravity/.gradle/caches/8.10.2/transforms/abcabd6279ab009ed48ac1fa52681394/transformed/vectordrawable-animated-1.1.0/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] /home/antigravity/.gradle/caches/8.10.2/transforms/691d3de65ef51e969dfdeb4ce37cf8e9/transformed/vectordrawable-1.1.0/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:17:1-30:12
+MERGED from [androidx.customview:customview-poolingcontainer:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/a86cda33c4e11afa375af1ed189e8e3a/transformed/customview-poolingcontainer-1.0.0/AndroidManifest.xml:17:1-23:12
+MERGED from [androidx.core:core-ktx:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/02d372303fe5a8c8ce9e359d8d9a1b39/transformed/core-ktx-1.15.0/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:17:1-31:12
+MERGED from [androidx.room:room-ktx:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ea8575051f99e45762248d51413bb0da/transformed/room-ktx-2.6.1/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.datastore:datastore-core-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/349a8e51ad847f7f25ec0f175991f5b2/transformed/datastore-core-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.datastore:datastore-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/a5f3014887322c65ad982d5e0190031a/transformed/datastore-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.datastore:datastore-preferences-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/09760961ff35f4c3ebd5fadd62564ced/transformed/datastore-preferences-release/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.compose.runtime:runtime-saveable-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/89663a017f0c12484a336375f744e420/transformed/runtime-saveable-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.compose.runtime:runtime-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/94ffc9d07b567fb083b727fdb65b8176/transformed/runtime-release/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.sqlite:sqlite-framework:2.4.0] /home/antigravity/.gradle/caches/8.10.2/transforms/af76cf491ba74bd3f36f3f5c7d367811/transformed/sqlite-framework-2.4.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.sqlite:sqlite:2.4.0] /home/antigravity/.gradle/caches/8.10.2/transforms/e1b1a98e98edba816154f5befa7a97bd/transformed/sqlite-2.4.0/AndroidManifest.xml:17:1-22:12
+MERGED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:2:1-16:12
+MERGED from [dev.rikka.shizuku:api:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/0d8841e98025917ad8391364312abc99/transformed/api-13.1.5/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.arch.core:core-runtime:2.2.0] /home/antigravity/.gradle/caches/8.10.2/transforms/483044524d3f895bdacf39ff3c019b6f/transformed/core-runtime-2.2.0/AndroidManifest.xml:17:1-22:12
+MERGED from [dev.rikka.shizuku:shared:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/a9aa013648a89b73d117700ed6381233/transformed/shared-13.1.5/AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.interpolator:interpolator:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/d128d6cddcd2cbdaaa5a93334b7540fa/transformed/interpolator-1.0.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:17:1-55:12
+MERGED from [androidx.startup:startup-runtime:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/c7d6f3794a4e1d88faf0e12c3ea7b39c/transformed/startup-runtime-1.1.1/AndroidManifest.xml:17:1-33:12
+MERGED from [androidx.tracing:tracing:1.2.0] /home/antigravity/.gradle/caches/8.10.2/transforms/1dca8a2fca3fd3f0858b7b0369b38fa4/transformed/tracing-1.2.0/AndroidManifest.xml:17:1-22:12
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/1f97baccb9f63b4bae1a5e6918c4eeba/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:17:1-27:12
+MERGED from [androidx.exifinterface:exifinterface:1.3.7] /home/antigravity/.gradle/caches/8.10.2/transforms/0e0145cd47a0ad59fb10b8c05d20c99b/transformed/exifinterface-1.3.7/AndroidManifest.xml:17:1-24:12
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/antigravity/.gradle/caches/8.10.2/transforms/6514f85b0bbbfcd0f213433cb14d573e/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:2:1-7:12
+MERGED from [dev.rikka.shizuku:aidl:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/524df9b814c527ceed02cc22dae8a97c/transformed/aidl-13.1.5/AndroidManifest.xml:2:1-7:12
+	package
+		INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+	android:versionName
+		INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+	xmlns:tools
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:3:5-51
+	android:versionCode
+		INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:2:11-69
+uses-permission#android.permission.INTERNET
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:6:5-67
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:6:22-64
+uses-permission#android.permission.ACCESS_NETWORK_STATE
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:7:5-79
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:7:22-76
+uses-permission#android.permission.CHANGE_NETWORK_STATE
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:8:5-79
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:8:22-76
+uses-permission#android.permission.QUERY_ALL_PACKAGES
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:11:5-13:53
+	tools:ignore
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:13:9-50
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:12:9-61
+uses-permission#android.permission.FOREGROUND_SERVICE
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:16:5-77
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:16:22-74
+uses-permission#android.permission.FOREGROUND_SERVICE_SPECIAL_USE
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:17:5-89
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:17:22-86
+uses-permission#android.permission.POST_NOTIFICATIONS
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:20:5-77
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:20:22-74
+uses-permission#android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:21:5-95
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:21:22-92
+application
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:23:5-56:19
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:23:5-56:19
+MERGED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:23:5-33:19
+MERGED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:22:5-26:19
+MERGED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:22:5-26:19
+MERGED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:28:5-89
+MERGED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:28:5-89
+MERGED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:23:5-29:19
+MERGED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:23:5-29:19
+MERGED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:10:5-14:19
+MERGED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:10:5-14:19
+MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:23:5-53:19
+MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:23:5-53:19
+MERGED from [androidx.startup:startup-runtime:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/c7d6f3794a4e1d88faf0e12c3ea7b39c/transformed/startup-runtime-1.1.1/AndroidManifest.xml:25:5-31:19
+MERGED from [androidx.startup:startup-runtime:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/c7d6f3794a4e1d88faf0e12c3ea7b39c/transformed/startup-runtime-1.1.1/AndroidManifest.xml:25:5-31:19
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/1f97baccb9f63b4bae1a5e6918c4eeba/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:24:5-25:19
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/1f97baccb9f63b4bae1a5e6918c4eeba/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:24:5-25:19
+	android:extractNativeLibs
+		INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+	android:appComponentFactory
+		ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
+	android:supportsRtl
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:31:9-35
+	android:label
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:29:9-41
+	android:fullBackupContent
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:27:9-54
+	tools:ignore
+		ADDED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:10:18-69
+	android:roundIcon
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:30:9-54
+	tools:targetApi
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:33:9-29
+	android:icon
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:28:9-43
+	android:allowBackup
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:25:9-35
+	android:theme
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:32:9-50
+	android:dataExtractionRules
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:26:9-65
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:24:9-40
+activity#com.aritrashield.app.MainActivity
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:35:9-45:20
+	android:launchMode
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:38:13-43
+	android:windowSoftInputMode
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:40:13-55
+	android:exported
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:37:13-36
+	android:theme
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:39:13-54
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:36:13-41
+intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:41:13-44:29
+action#android.intent.action.MAIN
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:42:17-69
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:42:25-66
+category#android.intent.category.LAUNCHER
+ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:43:17-77
+	android:name
+		ADDED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml:43:27-74
+uses-sdk
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+MERGED from [androidx.navigation:navigation-common:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/8f0d6d3669634e40c4d8d91ac7016f8d/transformed/navigation-common-2.8.5/AndroidManifest.xml:20:5-44
+MERGED from [androidx.navigation:navigation-common:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/8f0d6d3669634e40c4d8d91ac7016f8d/transformed/navigation-common-2.8.5/AndroidManifest.xml:20:5-44
+MERGED from [androidx.navigation:navigation-runtime:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/3701a56cd04bc262d0cd940751cb9438/transformed/navigation-runtime-2.8.5/AndroidManifest.xml:20:5-44
+MERGED from [androidx.navigation:navigation-runtime:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/3701a56cd04bc262d0cd940751cb9438/transformed/navigation-runtime-2.8.5/AndroidManifest.xml:20:5-44
+MERGED from [androidx.navigation:navigation-common-ktx:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/565bbcca7a7370975b5f9c5aa129c58c/transformed/navigation-common-ktx-2.8.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigation:navigation-common-ktx:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/565bbcca7a7370975b5f9c5aa129c58c/transformed/navigation-common-ktx-2.8.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigation:navigation-runtime-ktx:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/69190f4b6ee95bce2c57878355520ac1/transformed/navigation-runtime-ktx-2.8.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigation:navigation-runtime-ktx:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/69190f4b6ee95bce2c57878355520ac1/transformed/navigation-runtime-ktx-2.8.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigation:navigation-compose:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/4823c241f907af080844265f7f11182c/transformed/navigation-compose-2.8.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.navigation:navigation-compose:2.8.5] /home/antigravity/.gradle/caches/8.10.2/transforms/4823c241f907af080844265f7f11182c/transformed/navigation-compose-2.8.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material3:material3-android:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/9b040973a164f6a44b46b10420675340/transformed/material3-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.material3:material3-android:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/9b040973a164f6a44b46b10420675340/transformed/material3-release/AndroidManifest.xml:20:5-44
+MERGED from [io.coil-kt:coil-compose:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/8bc95c6ff354912d0859960794465663/transformed/coil-compose-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [io.coil-kt:coil-compose:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/8bc95c6ff354912d0859960794465663/transformed/coil-compose-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [io.coil-kt:coil-compose-base:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/2782a7bdabf60b273e8956a364774ff7/transformed/coil-compose-base-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [io.coil-kt:coil-compose-base:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/2782a7bdabf60b273e8956a364774ff7/transformed/coil-compose-base-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [io.coil-kt:coil:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/d1e82b3f25f42695d1275031bfcd4605/transformed/coil-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [io.coil-kt:coil:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/d1e82b3f25f42695d1275031bfcd4605/transformed/coil-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [io.coil-kt:coil-base:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/ce4e8d1e234eb0cebd655edbe25741f8/transformed/coil-base-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [io.coil-kt:coil-base:2.7.0] /home/antigravity/.gradle/caches/8.10.2/transforms/ce4e8d1e234eb0cebd655edbe25741f8/transformed/coil-base-2.7.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/b172478b213b9e048d343f216fa53a1b/transformed/material-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/b172478b213b9e048d343f216fa53a1b/transformed/material-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-core-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/1bf8b0152ead6693e42294c08a95dfaf/transformed/animation-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-core-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/1bf8b0152ead6693e42294c08a95dfaf/transformed/animation-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-ripple-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/9da7aef9e0e3f21b0af2769f84edb674/transformed/material-ripple-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-ripple-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/9da7aef9e0e3f21b0af2769f84edb674/transformed/material-ripple-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/94982f8a8023f371649a86cb42b26168/transformed/animation-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.animation:animation-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/94982f8a8023f371649a86cb42b26168/transformed/animation-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-layout-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/cd299d142899e8a414677b0854128a42/transformed/foundation-layout-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-layout-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/cd299d142899e8a414677b0854128a42/transformed/foundation-layout-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/8415114aec10a71d6de412e5717103f2/transformed/foundation-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.foundation:foundation-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/8415114aec10a71d6de412e5717103f2/transformed/foundation-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-tooling-data-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/9a57c630d998f29504220e9f3a4ae769/transformed/ui-tooling-data-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-tooling-data-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/9a57c630d998f29504220e9f3a4ae769/transformed/ui-tooling-data-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-unit-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/6b0e6a31f4c4081005f9448a59b82185/transformed/ui-unit-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-unit-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/6b0e6a31f4c4081005f9448a59b82185/transformed/ui-unit-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-geometry-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/697cbdfde510421462ed80017770dc1d/transformed/ui-geometry-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-geometry-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/697cbdfde510421462ed80017770dc1d/transformed/ui-geometry-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-util-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/57107d4744b938a86ed4028539ead744/transformed/ui-util-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-util-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/57107d4744b938a86ed4028539ead744/transformed/ui-util-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-tooling-preview-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/f818821a9fa0d6c8fedb82275bfdb1e1/transformed/ui-tooling-preview-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.ui:ui-tooling-preview-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/f818821a9fa0d6c8fedb82275bfdb1e1/transformed/ui-tooling-preview-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.ui:ui-graphics-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/f5b467ed593a6b552657af155f03c63e/transformed/ui-graphics-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-graphics-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/f5b467ed593a6b552657af155f03c63e/transformed/ui-graphics-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-text-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/b651528f3e2caba5ba48e3854782ad47/transformed/ui-text-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-text-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/b651528f3e2caba5ba48e3854782ad47/transformed/ui-text-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:21:5-44
+MERGED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:21:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1dd3349df6e2d10dbc9413422ce3930a/transformed/lifecycle-livedata-core-2.8.7/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1dd3349df6e2d10dbc9413422ce3930a/transformed/lifecycle-livedata-core-2.8.7/AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate-ktx:1.2.1] /home/antigravity/.gradle/caches/8.10.2/transforms/01ff997252cc79684a62126afbe2153e/transformed/savedstate-ktx-1.2.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate-ktx:1.2.1] /home/antigravity/.gradle/caches/8.10.2/transforms/01ff997252cc79684a62126afbe2153e/transformed/savedstate-ktx-1.2.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate:1.2.1] /home/antigravity/.gradle/caches/8.10.2/transforms/41070c2b6b8b49acefe303292b3b0867/transformed/savedstate-1.2.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.savedstate:savedstate:1.2.1] /home/antigravity/.gradle/caches/8.10.2/transforms/41070c2b6b8b49acefe303292b3b0867/transformed/savedstate-1.2.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/fff3818785df2f96a0e903fb7866778c/transformed/lifecycle-viewmodel-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/fff3818785df2f96a0e903fb7866778c/transformed/lifecycle-viewmodel-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/b400132dba294ef7eca4367ba41eedb8/transformed/lifecycle-runtime-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/b400132dba294ef7eca4367ba41eedb8/transformed/lifecycle-runtime-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1da33c6ff808530ce3c5faff8ffc29ab/transformed/lifecycle-viewmodel-ktx-2.8.7/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1da33c6ff808530ce3c5faff8ffc29ab/transformed/lifecycle-viewmodel-ktx-2.8.7/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/e672b53b68bf8368edaaed77e1e201d2/transformed/lifecycle-viewmodel-savedstate-2.8.7/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/e672b53b68bf8368edaaed77e1e201d2/transformed/lifecycle-viewmodel-savedstate-2.8.7/AndroidManifest.xml:20:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/218ff0e487b99a30cd4efeb4960c61d4/transformed/lifecycle-runtime-compose-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-compose-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/218ff0e487b99a30cd4efeb4960c61d4/transformed/lifecycle-runtime-compose-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/8fdda6a7b4e442d00729f4cec8d1ee09/transformed/lifecycle-runtime-ktx-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-runtime-ktx-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/8fdda6a7b4e442d00729f4cec8d1ee09/transformed/lifecycle-runtime-ktx-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-compose-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/dfedeefac624282f900be155a48edf9d/transformed/lifecycle-viewmodel-compose-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.lifecycle:lifecycle-viewmodel-compose-android:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/dfedeefac624282f900be155a48edf9d/transformed/lifecycle-viewmodel-compose-release/AndroidManifest.xml:5:5-44
+MERGED from [com.google.accompanist:accompanist-drawablepainter:0.32.0] /home/antigravity/.gradle/caches/8.10.2/transforms/dc6a9e087ec19dc7513294d8224cf587/transformed/accompanist-drawablepainter-0.32.0/AndroidManifest.xml:21:5-44
+MERGED from [com.google.accompanist:accompanist-drawablepainter:0.32.0] /home/antigravity/.gradle/caches/8.10.2/transforms/dc6a9e087ec19dc7513294d8224cf587/transformed/accompanist-drawablepainter-0.32.0/AndroidManifest.xml:21:5-44
+MERGED from [androidx.compose.material:material-icons-extended-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/0574433aa25ce60fcab239df6902f6f6/transformed/material-icons-extended-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-icons-extended-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/0574433aa25ce60fcab239df6902f6f6/transformed/material-icons-extended-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-icons-core-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/8518c9d8dd9cbc52e0bd380db3053b95/transformed/material-icons-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.material:material-icons-core-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/8518c9d8dd9cbc52e0bd380db3053b95/transformed/material-icons-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/62b12698562e0f765746c090561ba399/transformed/ui-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/62b12698562e0f765746c090561ba399/transformed/ui-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.activity:activity-compose:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/ea9ec900f36d043b24e599b06e59b43d/transformed/activity-compose-1.9.3/AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity-compose:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/ea9ec900f36d043b24e599b06e59b43d/transformed/activity-compose-1.9.3/AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity-ktx:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/01ebfd4c7a3471ab0122e62e6b933778/transformed/activity-ktx-1.9.3/AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity-ktx:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/01ebfd4c7a3471ab0122e62e6b933778/transformed/activity-ktx-1.9.3/AndroidManifest.xml:5:5-44
+MERGED from [androidx.activity:activity:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/1cbf1ac95318ef16a41531e1205f50cb/transformed/activity-1.9.3/AndroidManifest.xml:20:5-44
+MERGED from [androidx.activity:activity:1.9.3] /home/antigravity/.gradle/caches/8.10.2/transforms/1cbf1ac95318ef16a41531e1205f50cb/transformed/activity-1.9.3/AndroidManifest.xml:20:5-44
+MERGED from [androidx.autofill:autofill:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/1b05b0ae9b311d7d8b8cec1f1f5acf7c/transformed/autofill-1.0.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.autofill:autofill:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/1b05b0ae9b311d7d8b8cec1f1f5acf7c/transformed/autofill-1.0.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.graphics:graphics-path:1.0.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ae39cfc716c70667588d40189ab130b0/transformed/graphics-path-1.0.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.graphics:graphics-path:1.0.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ae39cfc716c70667588d40189ab130b0/transformed/graphics-path-1.0.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.appcompat:appcompat-resources:1.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ebad81131b8ceddc45b5d07a8777167f/transformed/appcompat-resources-1.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.appcompat:appcompat-resources:1.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ebad81131b8ceddc45b5d07a8777167f/transformed/appcompat-resources-1.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] /home/antigravity/.gradle/caches/8.10.2/transforms/abcabd6279ab009ed48ac1fa52681394/transformed/vectordrawable-animated-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable-animated:1.1.0] /home/antigravity/.gradle/caches/8.10.2/transforms/abcabd6279ab009ed48ac1fa52681394/transformed/vectordrawable-animated-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] /home/antigravity/.gradle/caches/8.10.2/transforms/691d3de65ef51e969dfdeb4ce37cf8e9/transformed/vectordrawable-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.vectordrawable:vectordrawable:1.1.0] /home/antigravity/.gradle/caches/8.10.2/transforms/691d3de65ef51e969dfdeb4ce37cf8e9/transformed/vectordrawable-1.1.0/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.customview:customview-poolingcontainer:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/a86cda33c4e11afa375af1ed189e8e3a/transformed/customview-poolingcontainer-1.0.0/AndroidManifest.xml:20:5-21:38
+MERGED from [androidx.customview:customview-poolingcontainer:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/a86cda33c4e11afa375af1ed189e8e3a/transformed/customview-poolingcontainer-1.0.0/AndroidManifest.xml:20:5-21:38
+MERGED from [androidx.core:core-ktx:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/02d372303fe5a8c8ce9e359d8d9a1b39/transformed/core-ktx-1.15.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.core:core-ktx:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/02d372303fe5a8c8ce9e359d8d9a1b39/transformed/core-ktx-1.15.0/AndroidManifest.xml:5:5-44
+MERGED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:21:5-44
+MERGED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:21:5-44
+MERGED from [androidx.room:room-ktx:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ea8575051f99e45762248d51413bb0da/transformed/room-ktx-2.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.room:room-ktx:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/ea8575051f99e45762248d51413bb0da/transformed/room-ktx-2.6.1/AndroidManifest.xml:20:5-44
+MERGED from [androidx.datastore:datastore-core-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/349a8e51ad847f7f25ec0f175991f5b2/transformed/datastore-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.datastore:datastore-core-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/349a8e51ad847f7f25ec0f175991f5b2/transformed/datastore-core-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.datastore:datastore-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/a5f3014887322c65ad982d5e0190031a/transformed/datastore-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.datastore:datastore-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/a5f3014887322c65ad982d5e0190031a/transformed/datastore-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.datastore:datastore-preferences-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/09760961ff35f4c3ebd5fadd62564ced/transformed/datastore-preferences-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.datastore:datastore-preferences-android:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/09760961ff35f4c3ebd5fadd62564ced/transformed/datastore-preferences-release/AndroidManifest.xml:20:5-44
+MERGED from [androidx.compose.runtime:runtime-saveable-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/89663a017f0c12484a336375f744e420/transformed/runtime-saveable-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-saveable-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/89663a017f0c12484a336375f744e420/transformed/runtime-saveable-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/94ffc9d07b567fb083b727fdb65b8176/transformed/runtime-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.compose.runtime:runtime-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/94ffc9d07b567fb083b727fdb65b8176/transformed/runtime-release/AndroidManifest.xml:5:5-44
+MERGED from [androidx.sqlite:sqlite-framework:2.4.0] /home/antigravity/.gradle/caches/8.10.2/transforms/af76cf491ba74bd3f36f3f5c7d367811/transformed/sqlite-framework-2.4.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.sqlite:sqlite-framework:2.4.0] /home/antigravity/.gradle/caches/8.10.2/transforms/af76cf491ba74bd3f36f3f5c7d367811/transformed/sqlite-framework-2.4.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.sqlite:sqlite:2.4.0] /home/antigravity/.gradle/caches/8.10.2/transforms/e1b1a98e98edba816154f5befa7a97bd/transformed/sqlite-2.4.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.sqlite:sqlite:2.4.0] /home/antigravity/.gradle/caches/8.10.2/transforms/e1b1a98e98edba816154f5befa7a97bd/transformed/sqlite-2.4.0/AndroidManifest.xml:20:5-44
+MERGED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:6:5-44
+MERGED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:6:5-44
+MERGED from [dev.rikka.shizuku:api:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/0d8841e98025917ad8391364312abc99/transformed/api-13.1.5/AndroidManifest.xml:5:5-44
+MERGED from [dev.rikka.shizuku:api:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/0d8841e98025917ad8391364312abc99/transformed/api-13.1.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.arch.core:core-runtime:2.2.0] /home/antigravity/.gradle/caches/8.10.2/transforms/483044524d3f895bdacf39ff3c019b6f/transformed/core-runtime-2.2.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.arch.core:core-runtime:2.2.0] /home/antigravity/.gradle/caches/8.10.2/transforms/483044524d3f895bdacf39ff3c019b6f/transformed/core-runtime-2.2.0/AndroidManifest.xml:20:5-44
+MERGED from [dev.rikka.shizuku:shared:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/a9aa013648a89b73d117700ed6381233/transformed/shared-13.1.5/AndroidManifest.xml:5:5-44
+MERGED from [dev.rikka.shizuku:shared:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/a9aa013648a89b73d117700ed6381233/transformed/shared-13.1.5/AndroidManifest.xml:5:5-44
+MERGED from [androidx.interpolator:interpolator:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/d128d6cddcd2cbdaaa5a93334b7540fa/transformed/interpolator-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.interpolator:interpolator:1.0.0] /home/antigravity/.gradle/caches/8.10.2/transforms/d128d6cddcd2cbdaaa5a93334b7540fa/transformed/interpolator-1.0.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:21:5-44
+MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:21:5-44
+MERGED from [androidx.startup:startup-runtime:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/c7d6f3794a4e1d88faf0e12c3ea7b39c/transformed/startup-runtime-1.1.1/AndroidManifest.xml:21:5-23:41
+MERGED from [androidx.startup:startup-runtime:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/c7d6f3794a4e1d88faf0e12c3ea7b39c/transformed/startup-runtime-1.1.1/AndroidManifest.xml:21:5-23:41
+MERGED from [androidx.tracing:tracing:1.2.0] /home/antigravity/.gradle/caches/8.10.2/transforms/1dca8a2fca3fd3f0858b7b0369b38fa4/transformed/tracing-1.2.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.tracing:tracing:1.2.0] /home/antigravity/.gradle/caches/8.10.2/transforms/1dca8a2fca3fd3f0858b7b0369b38fa4/transformed/tracing-1.2.0/AndroidManifest.xml:20:5-44
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/1f97baccb9f63b4bae1a5e6918c4eeba/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/1f97baccb9f63b4bae1a5e6918c4eeba/transformed/versionedparcelable-1.1.1/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.exifinterface:exifinterface:1.3.7] /home/antigravity/.gradle/caches/8.10.2/transforms/0e0145cd47a0ad59fb10b8c05d20c99b/transformed/exifinterface-1.3.7/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.exifinterface:exifinterface:1.3.7] /home/antigravity/.gradle/caches/8.10.2/transforms/0e0145cd47a0ad59fb10b8c05d20c99b/transformed/exifinterface-1.3.7/AndroidManifest.xml:20:5-22:41
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/antigravity/.gradle/caches/8.10.2/transforms/6514f85b0bbbfcd0f213433cb14d573e/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] /home/antigravity/.gradle/caches/8.10.2/transforms/6514f85b0bbbfcd0f213433cb14d573e/transformed/annotation-experimental-1.4.1/AndroidManifest.xml:5:5-44
+MERGED from [dev.rikka.shizuku:aidl:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/524df9b814c527ceed02cc22dae8a97c/transformed/aidl-13.1.5/AndroidManifest.xml:5:5-44
+MERGED from [dev.rikka.shizuku:aidl:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/524df9b814c527ceed02cc22dae8a97c/transformed/aidl-13.1.5/AndroidManifest.xml:5:5-44
+	android:targetSdkVersion
+		INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /home/antigravity/Dipti926/AritraShield/app/src/main/AndroidManifest.xml
+provider#androidx.startup.InitializationProvider
+ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:24:9-32:20
+MERGED from [androidx.startup:startup-runtime:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/c7d6f3794a4e1d88faf0e12c3ea7b39c/transformed/startup-runtime-1.1.1/AndroidManifest.xml:26:9-30:34
+MERGED from [androidx.startup:startup-runtime:1.1.1] /home/antigravity/.gradle/caches/8.10.2/transforms/c7d6f3794a4e1d88faf0e12c3ea7b39c/transformed/startup-runtime-1.1.1/AndroidManifest.xml:26:9-30:34
+	tools:node
+		ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:28:13-31
+	android:authorities
+		ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:26:13-68
+	android:exported
+		ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:27:13-37
+	android:name
+		ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:25:13-67
+meta-data#androidx.emoji2.text.EmojiCompatInitializer
+ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.emoji2:emoji2:1.3.0] /home/antigravity/.gradle/caches/8.10.2/transforms/fd8eecbc053164672920f0c32798ff36/transformed/emoji2-1.3.0/AndroidManifest.xml:30:17-75
+meta-data#androidx.lifecycle.ProcessLifecycleInitializer
+ADDED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.lifecycle:lifecycle-process:2.8.7] /home/antigravity/.gradle/caches/8.10.2/transforms/1db86d4cac2cd414ad34657578d72138/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:30:17-78
+activity#androidx.compose.ui.tooling.PreviewActivity
+ADDED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:23:9-25:39
+	android:exported
+		ADDED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:25:13-36
+	android:name
+		ADDED from [androidx.compose.ui:ui-tooling-android:1.7.6] /home/antigravity/.gradle/caches/8.10.2/transforms/41c666c8213349bc50c2036eb80be255/transformed/ui-tooling-release/AndroidManifest.xml:24:13-71
+permission#${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:22:5-24:47
+	android:protectionLevel
+		ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:24:9-44
+	android:name
+		ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:23:9-81
+permission#com.aritrashield.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:22:5-24:47
+	android:protectionLevel
+		ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:24:9-44
+	android:name
+		ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:23:9-81
+uses-permission#${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:26:5-97
+	android:name
+		ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
+uses-permission#com.aritrashield.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:26:5-97
+	android:name
+		ADDED from [androidx.core:core:1.15.0] /home/antigravity/.gradle/caches/8.10.2/transforms/90128a7cf3f8dfcaa3314e6dd6a93ee8/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
+service#androidx.room.MultiInstanceInvalidationService
+ADDED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:24:9-28:63
+	android:exported
+		ADDED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:27:13-37
+	tools:ignore
+		ADDED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:28:13-60
+	android:directBootAware
+		ADDED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:26:13-43
+	android:name
+		ADDED from [androidx.room:room-runtime:2.6.1] /home/antigravity/.gradle/caches/8.10.2/transforms/cd580c6a95a7f8100260f09b898fc5f0/transformed/room-runtime-2.6.1/AndroidManifest.xml:25:13-74
+uses-permission#moe.shizuku.manager.permission.API_V23
+ADDED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:8:5-78
+	android:name
+		ADDED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:8:22-75
+meta-data#moe.shizuku.client.V3_SUPPORT
+ADDED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:11:9-13:36
+	android:value
+		ADDED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:13:13-33
+	android:name
+		ADDED from [dev.rikka.shizuku:provider:13.1.5] /home/antigravity/.gradle/caches/8.10.2/transforms/b5c07bf269e8acbd3f1af11c04e438b1/transformed/provider-13.1.5/AndroidManifest.xml:12:13-57
+meta-data#androidx.profileinstaller.ProfileInstallerInitializer
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:29:13-31:52
+	android:value
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:31:17-49
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:30:17-85
+receiver#androidx.profileinstaller.ProfileInstallReceiver
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:34:9-52:20
+	android:enabled
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:37:13-35
+	android:exported
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:38:13-36
+	android:permission
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:39:13-57
+	android:directBootAware
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:36:13-44
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:35:13-76
+intent-filter#action:name:androidx.profileinstaller.action.INSTALL_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:40:13-42:29
+action#androidx.profileinstaller.action.INSTALL_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:41:17-91
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:41:25-88
+intent-filter#action:name:androidx.profileinstaller.action.SKIP_FILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:43:13-45:29
+action#androidx.profileinstaller.action.SKIP_FILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:44:17-85
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:44:25-82
+intent-filter#action:name:androidx.profileinstaller.action.SAVE_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:46:13-48:29
+action#androidx.profileinstaller.action.SAVE_PROFILE
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:47:17-88
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:47:25-85
+intent-filter#action:name:androidx.profileinstaller.action.BENCHMARK_OPERATION
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:49:13-51:29
+action#androidx.profileinstaller.action.BENCHMARK_OPERATION
+ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:50:17-95
+	android:name
+		ADDED from [androidx.profileinstaller:profileinstaller:1.3.1] /home/antigravity/.gradle/caches/8.10.2/transforms/befc905628b3e3d3851f5701758275a7/transformed/profileinstaller-1.3.1/AndroidManifest.xml:50:25-92

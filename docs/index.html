@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AritraShield — No-Root Android Firewall, Speed Booster & AdBlocker</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --surface-2: #162036;
+      --border: rgba(148, 163, 184, 0.14);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #34d399;
+      --indigo: #818cf8;
+      --radius: 26px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background:
+        radial-gradient(900px 420px at 15% -10%, rgba(56, 189, 248, 0.18), transparent 60%),
+        radial-gradient(700px 380px at 90% 0%, rgba(52, 211, 153, 0.14), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 56px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0ea5e9, #10b981);
+      display: grid;
+      place-items: center;
+      color: #04101a;
+      font-weight: 900;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.92rem;
+      font-weight: 600;
+      transition: color 0.18s ease;
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .hero {
+      text-align: center;
+      padding: 24px 0 48px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--cyan);
+      font-size: 0.82rem;
+      font-weight: 700;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      font-size: clamp(2.4rem, 5.2vw, 4rem);
+      font-weight: 900;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      margin-bottom: 18px;
+    }
+
+    .gradient-text {
+      background: linear-gradient(100deg, var(--cyan), var(--emerald), var(--indigo));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      max-width: 680px;
+      margin: 0 auto 30px;
+      font-size: 1.12rem;
+      color: var(--muted);
+    }
+
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 24px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      text-decoration: none;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .btn:hover { transform: translateY(-2px); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--cyan), var(--emerald));
+      color: #04101a;
+      box-shadow: 0 10px 30px rgba(56, 189, 248, 0.25);
+    }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 18px;
+      margin-top: 28px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+
+    .card-badge {
+      display: inline-block;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+
+    .b-cyan { background: rgba(56, 189, 248, 0.14); color: var(--cyan); }
+    .b-emerald { background: rgba(52, 211, 153, 0.14); color: var(--emerald); }
+    .b-indigo { background: rgba(129, 140, 248, 0.14); color: var(--indigo); }
+
+    .card h3 {
+      font-size: 1.16rem;
+      margin-bottom: 8px;
+    }
+
+    .card p {
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-top: 38px;
+    }
+
+    .stat {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 1.8rem;
+      font-weight: 900;
+      color: var(--cyan);
+      letter-spacing: -0.02em;
+    }
+
+    .stat span {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    footer {
+      margin-top: 64px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    footer a { color: var(--cyan); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <nav>
+      <div class="brand">
+        <div class="brand-icon">AS</div>
+        <span>AritraShield</span>
+      </div>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="https://github.com/Dipti926/AritraShield/releases">Releases</a>
+        <a href="https://github.com/Dipti926/AritraShield">GitHub</a>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <div class="pill">Stage 1 · Release v1.0.0</div>
+      <h1>No-Root Android Firewall,<br><span class="gradient-text">Speed Booster &amp; AdBlocker</span></h1>
+      <p class="subtitle">
+        AritraShield unites per-app Shizuku firewall enforcement, Duolane-style Wi-Fi + Cellular aggregation controls,
+        and DNS ad-blocking inside a fluid Material 3 Expressive experience.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/Dipti926/AritraShield/releases">Download v1.0.0 APK</a>
+        <a class="btn btn-secondary" href="https://github.com/Dipti926/AritraShield">View Source on GitHub</a>
+      </div>
+    </section>
+
+    <section id="features" class="grid">
+      <article class="card">
+        <span class="card-badge b-cyan">Firewall</span>
+        <h3>Per-App Shizuku Control</h3>
+        <p>
+          Independently toggle Wi-Fi and Mobile Data per app without root. Backed by Room persistence,
+          filter chips, Coil async icons, and JSON export/import.
+        </p>
+      </article>
+      <article class="card">
+        <span class="card-badge b-indigo">Speed Booster</span>
+        <h3>Dual-Lane Aggregation UI</h3>
+        <p>
+          Switch between Smart Balance, Speed Boost, and Failover modes with real-time interface stats
+          for both Wi-Fi and Mobile Data plus a speed benchmark card.
+        </p>
+      </article>
+      <article class="card">
+        <span class="card-badge b-emerald">AdBlocker</span>
+        <h3>DNS Filtering &amp; Blocklists</h3>
+        <p>
+          Color-coded live DNS query logs with one-tap whitelist/blacklist controls and preconfigured
+          StevenBlack, AdGuard DNS, and EasyList sources.
+        </p>
+      </article>
+      <article class="card">
+        <span class="card-badge b-cyan">Design</span>
+        <h3>Material 3 Expressive</h3>
+        <p>
+          Dynamic Color, tonal surface hierarchy, 24dp–28dp rounded cards, spring-animated pill toggles,
+          edge-to-edge layout, and true AMOLED Black mode.
+        </p>
+      </article>
+    </section>
+
+    <section class="stats">
+      <div class="stat">
+        <strong>API 26–35</strong>
+        <span>Android 8.0 to 15 support</span>
+      </div>
+      <div class="stat">
+        <strong>No Root</strong>
+        <span>Powered by Shizuku API 13</span>
+      </div>
+      <div class="stat">
+        <strong>4 Tabs</strong>
+        <span>Home · Firewall · Booster · AdBlock</span>
+      </div>
+      <div class="stat">
+        <strong>Kotlin 2.0</strong>
+        <span>Jetpack Compose + Room KSP</span>
+      </div>
+    </section>
+
+    <footer>
+      <span>© 2026 AritraShield · Open-source Android security toolkit</span>
+      <span>Built by <a href="https://github.com/Dipti926">Dipti926</a></span>
+    </footer>
+  </div>
+</body>
+</html>

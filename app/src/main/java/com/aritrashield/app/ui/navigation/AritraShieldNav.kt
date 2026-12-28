@@ -1,0 +1,198 @@
+package com.aritrashield.app.ui.navigation
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.aritrashield.app.data.repository.NetworkEngineRepository
+import com.aritrashield.app.ui.adblock.AdBlockSettingsScreen
+import com.aritrashield.app.ui.adblock.AdBlockSettingsViewModel
+import com.aritrashield.app.ui.booster.SpeedBoosterScreen
+import com.aritrashield.app.ui.dashboard.DashboardScreen
+import com.aritrashield.app.ui.firewall.FirewallScreen
+import com.aritrashield.app.ui.firewall.FirewallViewModel
+import kotlinx.coroutines.launch
+
+enum class AritraShieldDestination(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+) {
+    DASHBOARD("dashboard", "Home", Icons.Rounded.Home),
+    FIREWALL("firewall", "Firewall", Icons.Rounded.Shield),
+    BOOSTER("booster", "Booster", Icons.Rounded.Speed),
+    ADBLOCK("adblock", "AdBlock", Icons.Rounded.Block)
+}
+
+@Composable
+fun AritraShieldRoot(
+    engineRepository: NetworkEngineRepository,
+    firewallViewModel: FirewallViewModel,
+    adBlockViewModel: AdBlockSettingsViewModel
+) {
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val engineState by engineRepository.engineState.collectAsStateWithLifecycle()
+    val speedMetrics by engineRepository.speedMetrics.collectAsStateWithLifecycle()
+    val dualLaneStats by engineRepository.dualLaneStats.collectAsStateWithLifecycle()
+    val adBlockStats by engineRepository.adBlockStats.collectAsStateWithLifecycle()
+    val dnsLogs by engineRepository.dnsLogs.collectAsStateWithLifecycle()
+
+    val firewallApps by firewallViewModel.filteredApps.collectAsStateWithLifecycle()
+    val isLoadingApps by firewallViewModel.isLoading.collectAsStateWithLifecycle()
+    val searchQuery by firewallViewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedFilter by firewallViewModel.selectedFilter.collectAsStateWithLifecycle()
+    val shizukuStatus by firewallViewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val shizukuDiagnostics by firewallViewModel.shizukuDiagnostics.collectAsStateWithLifecycle()
+    val blockedRulesCount by firewallViewModel.blockedRulesCount.collectAsStateWithLifecycle()
+    val feedbackMessage by firewallViewModel.feedbackMessage.collectAsStateWithLifecycle()
+
+    val blocklists by adBlockViewModel.blocklists.collectAsStateWithLifecycle()
+    val themeMode by adBlockViewModel.themeMode.collectAsStateWithLifecycle()
+    val dynamicColor by adBlockViewModel.dynamicColor.collectAsStateWithLifecycle()
+
+    LaunchedEffect(feedbackMessage) {
+        feedbackMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            firewallViewModel.clearFeedback()
+        }
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+
+    fun navigateTab(dest: AritraShieldDestination) {
+        navController.navigate(dest.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ) {
+                AritraShieldDestination.entries.forEach { dest ->
+                    val selected = currentRoute == dest.route
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { navigateTab(dest) },
+                        icon = { Icon(imageVector = dest.icon, contentDescription = dest.label) },
+                        label = { Text(dest.label, style = MaterialTheme.typography.labelMedium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                        )
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = AritraShieldDestination.DASHBOARD.route,
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable(AritraShieldDestination.DASHBOARD.route) {
+                DashboardScreen(
+                    engineState = engineState,
+                    speedMetrics = speedMetrics,
+                    adBlockStats = adBlockStats,
+                    blockedRulesCount = blockedRulesCount,
+                    shizukuStatus = shizukuStatus,
+                    onToggleEngine = { scope.launch { engineRepository.toggleEngine() } },
+                    onShizukuAction = { firewallViewModel.handleShizukuAction() },
+                    onNavigateToFirewall = { navigateTab(AritraShieldDestination.FIREWALL) },
+                    onNavigateToBooster = { navigateTab(AritraShieldDestination.BOOSTER) },
+                    onNavigateToAdBlock = { navigateTab(AritraShieldDestination.ADBLOCK) }
+                )
+            }
+            composable(AritraShieldDestination.FIREWALL.route) {
+                FirewallScreen(
+                    apps = firewallApps,
+                    isLoading = isLoadingApps,
+                    searchQuery = searchQuery,
+                    selectedFilter = selectedFilter,
+                    shizukuStatus = shizukuStatus,
+                    onSearchQueryChange = firewallViewModel::updateSearchQuery,
+                    onSelectFilter = firewallViewModel::selectFilter,
+                    onToggleWifi = firewallViewModel::toggleWifi,
+                    onToggleMobile = firewallViewModel::toggleMobile,
+                    onBlockAllBackground = firewallViewModel::blockAllBackground,
+                    onResetRules = firewallViewModel::resetAllRules,
+                    onExportJson = firewallViewModel::exportRules,
+                    onImportJson = firewallViewModel::importRules,
+                    onShizukuAction = firewallViewModel::handleShizukuAction
+                )
+            }
+            composable(AritraShieldDestination.BOOSTER.route) {
+                SpeedBoosterScreen(
+                    stats = dualLaneStats,
+                    onToggleDualLane = { enabled ->
+                        scope.launch { engineRepository.setDualLaneEnabled(enabled) }
+                    },
+                    onSelectMode = { mode ->
+                        scope.launch { engineRepository.setDualLaneMode(mode) }
+                    },
+                    onRunSpeedTest = {
+                        scope.launch { engineRepository.runSpeedTest() }
+                    }
+                )
+            }
+            composable(AritraShieldDestination.ADBLOCK.route) {
+                AdBlockSettingsScreen(
+                    adBlockStats = adBlockStats,
+                    dnsLogs = dnsLogs,
+                    blocklists = blocklists,
+                    themeMode = themeMode,
+                    dynamicColor = dynamicColor,
+                    shizukuDiagnostics = shizukuDiagnostics,
+                    onToggleAdBlock = adBlockViewModel::toggleAdBlock,
+                    onSetDomainBlocked = adBlockViewModel::setDomainBlocked,
+                    onClearLogs = adBlockViewModel::clearLogs,
+                    onToggleBlocklist = adBlockViewModel::toggleBlocklist,
+                    onAddCustomBlocklist = adBlockViewModel::addCustomBlocklist,
+                    onDeleteBlocklist = adBlockViewModel::deleteBlocklist,
+                    onSelectThemeMode = adBlockViewModel::setThemeMode,
+                    onToggleDynamicColor = adBlockViewModel::setDynamicColor,
+                    onRecheckShizuku = firewallViewModel::handleShizukuAction
+                )
+            }
+        }
+    }
+}

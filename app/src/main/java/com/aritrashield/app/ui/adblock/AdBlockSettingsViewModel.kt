@@ -1,0 +1,98 @@
+package com.aritrashield.app.ui.adblock
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.aritrashield.app.data.local.BlocklistDao
+import com.aritrashield.app.data.local.BlocklistEntity
+import com.aritrashield.app.data.model.ThemeMode
+import com.aritrashield.app.data.prefs.AritraShieldPreferences
+import com.aritrashield.app.data.repository.NetworkEngineRepository
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class AdBlockSettingsViewModel(
+    private val engineRepository: NetworkEngineRepository,
+    private val blocklistDao: BlocklistDao,
+    private val preferences: AritraShieldPreferences
+) : ViewModel() {
+
+    val blocklists: StateFlow<List<BlocklistEntity>> = blocklistDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val themeMode: StateFlow<ThemeMode> = preferences.themeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemeMode.SYSTEM)
+
+    val dynamicColor: StateFlow<Boolean> = preferences.dynamicColor
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    fun toggleAdBlock(enabled: Boolean) {
+        viewModelScope.launch {
+            engineRepository.setAdBlockEnabled(enabled)
+        }
+    }
+
+    fun setDomainBlocked(domain: String, blocked: Boolean) {
+        viewModelScope.launch {
+            engineRepository.setDomainBlocked(domain, blocked)
+        }
+    }
+
+    fun clearLogs() {
+        viewModelScope.launch {
+            engineRepository.clearDnsLogs()
+        }
+    }
+
+    fun toggleBlocklist(entity: BlocklistEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            blocklistDao.setEnabled(entity.id, enabled)
+        }
+    }
+
+    fun addCustomBlocklist(name: String, url: String) {
+        viewModelScope.launch {
+            blocklistDao.insert(
+                BlocklistEntity(
+                    name = name.trim(),
+                    url = url.trim(),
+                    description = "Custom filter list",
+                    domainCount = 0,
+                    isEnabled = true,
+                    isCustom = true
+                )
+            )
+        }
+    }
+
+    fun deleteBlocklist(entity: BlocklistEntity) {
+        viewModelScope.launch {
+            blocklistDao.delete(entity)
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            preferences.setThemeMode(mode)
+        }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setDynamicColor(enabled)
+        }
+    }
+
+    class Factory(
+        private val engineRepository: NetworkEngineRepository,
+        private val blocklistDao: BlocklistDao,
+        private val preferences: AritraShieldPreferences
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return AdBlockSettingsViewModel(engineRepository, blocklistDao, preferences) as T
+        }
+    }
+}

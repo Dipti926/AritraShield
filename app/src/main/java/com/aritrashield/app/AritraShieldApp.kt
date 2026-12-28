@@ -1,0 +1,48 @@
+package com.aritrashield.app
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.aritrashield.app.data.local.AritraShieldDatabase
+import com.aritrashield.app.data.prefs.AritraShieldPreferences
+import com.aritrashield.app.data.repository.NetworkEngineRepository
+import com.aritrashield.app.data.repository.PlaceholderNetworkEngineRepository
+import com.aritrashield.app.firewall.AppIconFetcher
+import com.aritrashield.app.firewall.InstalledAppsRepository
+import com.aritrashield.app.firewall.ShizukuFirewallManager
+
+class AritraShieldApp : Application(), ImageLoaderFactory {
+
+    lateinit var database: AritraShieldDatabase
+        private set
+
+    lateinit var preferences: AritraShieldPreferences
+        private set
+
+    lateinit var engineRepository: NetworkEngineRepository
+        private set
+
+    lateinit var shizukuFirewallManager: ShizukuFirewallManager
+        private set
+
+    lateinit var installedAppsRepository: InstalledAppsRepository
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        database = AritraShieldDatabase.getInstance(this)
+        preferences = AritraShieldPreferences(this)
+        engineRepository = PlaceholderNetworkEngineRepository(database, preferences)
+        shizukuFirewallManager = ShizukuFirewallManager(this, database.appRuleDao())
+        installedAppsRepository = InstalledAppsRepository(this, database.appRuleDao())
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .components {
+                add(AppIconFetcher.Factory(packageManager))
+            }
+            .crossfade(true)
+            .build()
+    }
+}

@@ -1,0 +1,77 @@
+package com.aritrashield.app.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.aritrashield.app.data.model.DualLaneMode
+import com.aritrashield.app.data.model.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "aritrashield_prefs")
+
+class AritraShieldPreferences(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
+        val DUAL_LANE_ENABLED = booleanPreferencesKey("dual_lane_enabled")
+        val DUAL_LANE_MODE = stringPreferencesKey("dual_lane_mode")
+        val ENGINE_AUTO_START = booleanPreferencesKey("engine_auto_start")
+    }
+
+    val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
+        runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.SYSTEM)
+    }
+
+    val dynamicColor: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.DYNAMIC_COLOR] ?: true
+    }
+
+    val adBlockEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ADBLOCK_ENABLED] ?: true
+    }
+
+    val dualLaneEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.DUAL_LANE_ENABLED] ?: false
+    }
+
+    val dualLaneMode: Flow<DualLaneMode> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.DUAL_LANE_MODE] ?: DualLaneMode.SMART_BALANCE.name
+        runCatching { DualLaneMode.valueOf(raw) }.getOrDefault(DualLaneMode.SMART_BALANCE)
+    }
+
+    val engineAutoStart: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.ENGINE_AUTO_START] ?: false
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setAdBlockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ADBLOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setDualLaneEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DUAL_LANE_ENABLED] = enabled }
+    }
+
+    suspend fun setDualLaneMode(mode: DualLaneMode) {
+        context.dataStore.edit { it[Keys.DUAL_LANE_MODE] = mode.name }
+    }
+
+    suspend fun setEngineAutoStart(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ENGINE_AUTO_START] = enabled }
+    }
+}
