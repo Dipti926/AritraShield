@@ -170,8 +170,14 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, group str
 			Timeout:   b.ConnectTimeout,
 			KeepAlive: 30 * time.Second,
 		}
+		dialStart := time.Now()
 		conn, err := d.DialContext(ctx, network, net.JoinHostPort(host, strconv.Itoa(port)))
 		if err == nil {
+			rttMs := time.Since(dialStart).Milliseconds()
+			if rttMs < 1 {
+				rttMs = 1
+			}
+			b.S.RecordSuccessRtt(sl, f, rttMs)
 			return conn, sl, f, nil
 		}
 		b.S.ReleaseDest(sl, f, key)

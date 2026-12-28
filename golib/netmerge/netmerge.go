@@ -171,6 +171,20 @@ func SetAggressiveSpeed(on bool) {
 	sched.SetAggressiveSpeed(on)
 }
 
+// SetPowerSaveMode lowers background wakeups and prefers the single lowest-power healthy link
+// (Wi-Fi if available) while the device screen is off.
+func SetPowerSaveMode(on bool) {
+	prev := sched.PowerSave()
+	sched.SetPowerSave(on)
+	if prev != on {
+		if on {
+			engine.RecordEvent("INFO", "PWR", "Screen off — power-save mode enabled")
+		} else {
+			engine.RecordEvent("INFO", "PWR", "Screen on — dynamic dual-lane active")
+		}
+	}
+}
+
 // SetAdBlockEnabled toggles native in-tunnel UDP:53 DNS ad/tracker blocking.
 func SetAdBlockEnabled(on bool) {
 	dnsblock.Global.SetEnabled(on)
@@ -254,16 +268,23 @@ func Pause() {
 }
 
 func tick(stop <-chan struct{}) {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
+	interval := func() time.Duration {
+		if sched.PowerSave() {
+			return 5 * time.Second
+		}
+		return time.Second
+	}
+	timer := time.NewTimer(interval())
+	defer timer.Stop()
 	last := time.Now()
 	for {
 		select {
 		case <-stop:
 			return
-		case now := <-t.C:
+		case now := <-timer.C:
 			sched.Tick(now.Sub(last))
 			last = now
+			timer.Reset(interval())
 		}
 	}
 }

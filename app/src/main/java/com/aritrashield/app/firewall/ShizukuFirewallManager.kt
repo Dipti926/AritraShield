@@ -85,9 +85,9 @@ class ShizukuFirewallManager(
     }
 
     fun registerListeners() {
-        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
-        Shizuku.addBinderDeadListener(binderDeadListener)
-        Shizuku.addRequestPermissionResultListener(permissionResultListener)
+        runCatching { Shizuku.addBinderReceivedListenerSticky(binderReceivedListener) }
+        runCatching { Shizuku.addBinderDeadListener(binderDeadListener) }
+        runCatching { Shizuku.addRequestPermissionResultListener(permissionResultListener) }
         refreshStatus()
     }
 

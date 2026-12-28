@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -479,12 +480,27 @@ type PacketConn struct {
 	opener UpstreamOpener
 	isV6   bool
 
+	ctx       context.Context
+	cancel    context.CancelFunc
 	respCh    chan readPacket
 	done      chan struct{}
 	deadline  atomic.Int64 // unix nanos, 0 = none
 	closed    atomic.Bool
 	closeOnce sync.Once
 	wg        sync.WaitGroup
+}
+
+// LocalAddr prevents nil-pointer dereference crashes in tun2socks when PacketConn wraps a nil base.
+func (c *PacketConn) LocalAddr() net.Addr {
+	if c.PacketConn != nil {
+		if addr := c.PacketConn.LocalAddr(); addr != nil {
+			return addr
+		}
+	}
+	if c.isV6 {
+		return &net.UDPAddr{IP: net.IPv6loopback, Port: 53}
+	}
+	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 53}
 }
 
 func WrapPacketConn(base net.PacketConn, filter *Filter) net.PacketConn {
@@ -495,11 +511,14 @@ func WrapPacketConnWithFailover(base net.PacketConn, filter *Filter, opener Upst
 	if filter == nil {
 		return base
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return &PacketConn{
 		PacketConn: base,
 		filter:     filter,
 		opener:     opener,
 		isV6:       isV6,
+		ctx:        ctx,
+		cancel:     cancel,
 		respCh:     make(chan readPacket, 32),
 		done:       make(chan struct{}),
 	}
@@ -542,6 +561,11 @@ func (c *PacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				c.filter.emitEvent("ERROR", "DNS", fmt.Sprintf("recovered panic: %v", r))
+			}
+		}()
 		c.resolveWithFailover(query, pq, ok, addr)
 	}()
 	return len(p), nil
@@ -550,6 +574,9 @@ func (c *PacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
 func (c *PacketConn) resolveWithFailover(query []byte, pq parsedQuery, parsed bool, addr net.Addr) {
 	// Attempt 1: send on the primary bound PacketConn when opener is nil, or open healthiest link.
 	if c.opener == nil {
+		if c.PacketConn == nil {
+			return
+		}
 		resp, err := exchangeSingle(c.PacketConn, query, addr, dnsFailoverWait)
 		if err == nil {
 			if parsed {
@@ -561,7 +588,11 @@ func (c *PacketConn) resolveWithFailover(query []byte, pq parsedQuery, parsed bo
 	}
 
 	var firstKey string
-	ctx, cancel := context.WithTimeout(context.Background(), 2*dnsFailoverWait+500*time.Millisecond)
+	parentCtx := c.ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, 2*dnsFailoverWait+500*time.Millisecond)
 	defer cancel()
 
 	// Primary try (healthiest / lowest-latency network)
@@ -583,6 +614,10 @@ func (c *PacketConn) resolveWithFailover(query []byte, pq parsedQuery, parsed bo
 		}
 	}
 
+	if ctx.Err() != nil {
+		return
+	}
+
 	// Failover try (secondary healthy network, or alternate DNS server 1.1.1.1/8.8.8.8 on same link)
 	pc2, name2, err2 := c.opener(ctx, c.isV6, firstKey)
 	if err2 != nil {
@@ -600,6 +635,11 @@ func (c *PacketConn) resolveWithFailover(query []byte, pq parsedQuery, parsed bo
 		fallbackAddr = alternateDNS(addr, c.isV6)
 	}
 	resp, qerr := exchangeSingle(pc2, query, fallbackAddr, dnsFailoverWait)
+	if qerr != nil && name2 != firstKey && ctx.Err() == nil {
+		// Secondary network might block the original DNS IP; try alternate public resolver quickly.
+		altAddr := alternateDNS(addr, c.isV6)
+		resp, qerr = exchangeSingle(pc2, query, altAddr, dnsFailoverWait)
+	}
 	if qerr != nil {
 		if isTimeout(qerr) {
 			c.filter.timeouts.Add(1)
@@ -702,6 +742,9 @@ func (c *PacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
 func (c *PacketConn) Close() error {
 	c.closeOnce.Do(func() {
 		c.closed.Store(true)
+		if c.cancel != nil {
+			c.cancel()
+		}
 		close(c.done)
 	})
 	if c.PacketConn != nil {

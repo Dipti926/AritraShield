@@ -142,3 +142,36 @@ func TestCacheAndDeadlineSurvival(t *testing.T) {
 	}
 }
 
+func TestWrapPacketConnNilBaseLocalAddrAndLifecycle(t *testing.T) {
+	f := New()
+	f.SetEnabled(true)
+	f.SetDomains("ads.example.net")
+
+	for _, isV6 := range []bool{false, true} {
+		pc := WrapPacketConnWithFailover(nil, f, nil, isV6)
+		addr := pc.LocalAddr()
+		if addr == nil || addr.String() == "" {
+			t.Fatalf("isV6=%v: expected non-nil LocalAddr(), got %v", isV6, addr)
+		}
+		if err := pc.SetDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatalf("SetDeadline failed: %v", err)
+		}
+		if err := pc.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatalf("SetWriteDeadline failed: %v", err)
+		}
+		q := makeDnsQuery(0x4444, "ads.example.net", 1)
+		if _, err := pc.WriteTo(q, &net.UDPAddr{IP: net.ParseIP("1.1.1.1"), Port: 53}); err != nil {
+			t.Fatalf("WriteTo failed: %v", err)
+		}
+		buf := make([]byte, 512)
+		n, _, err := pc.ReadFrom(buf)
+		if err != nil || n < 12 {
+			t.Fatalf("ReadFrom failed: n=%d err=%v", n, err)
+		}
+		if err := pc.Close(); err != nil {
+			t.Fatalf("Close failed: %v", err)
+		}
+	}
+}
+
+

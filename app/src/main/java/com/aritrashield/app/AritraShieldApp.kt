@@ -7,6 +7,7 @@ import com.aritrashield.app.data.local.AritraShieldDatabase
 import com.aritrashield.app.data.prefs.AritraShieldPreferences
 import com.aritrashield.app.data.repository.NetworkEngineRepository
 import com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository
+import com.aritrashield.app.engine.AppCrashLogger
 import com.aritrashield.app.engine.DnsFilterEngine
 import com.aritrashield.app.engine.DualLaneNetworkManager
 import com.aritrashield.app.firewall.AppIconFetcher
@@ -38,6 +39,7 @@ class AritraShieldApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        AppCrashLogger.init(this)
         database = AritraShieldDatabase.getInstance(this)
         preferences = AritraShieldPreferences(this)
         dualLaneNetworkManager = DualLaneNetworkManager(this)

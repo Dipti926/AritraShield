@@ -5,6 +5,7 @@ package tun
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strconv"
 	"sync"
@@ -58,7 +59,14 @@ func group(proto int, m *M.Metadata, dst string) string {
 	return ""
 }
 
-func (p tunProxy) DialContext(ctx context.Context, m *M.Metadata) (net.Conn, error) {
+func (p tunProxy) DialContext(ctx context.Context, m *M.Metadata) (conn net.Conn, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			msg := fmt.Sprintf("recovered TCP panic: %v", r)
+			engine.RecordEvent("ERROR", "TUN", msg)
+			conn, err = nil, fmt.Errorf("%s", msg)
+		}
+	}()
 	dst := m.DstIP.Unmap().String()
 	// A device on one of the networks' own subnets (camera, router page, NAS) is only reachable
 	// there, so it skips balancing, and works even when that network has no internet.
@@ -70,14 +78,21 @@ func (p tunProxy) DialContext(ctx context.Context, m *M.Metadata) (net.Conn, err
 		}
 		return &keepReading{Conn: conn}, nil
 	}
-	conn, err := p.b.DialPinnedGroup(ctx, dst, int(m.DstPort), group(6, m, dst))
+	conn, err = p.b.DialPinnedGroup(ctx, dst, int(m.DstPort), group(6, m, dst))
 	if err != nil {
 		return nil, err
 	}
 	return &keepReading{Conn: conn}, nil
 }
 
-func (p tunProxy) DialUDP(m *M.Metadata) (net.PacketConn, error) {
+func (p tunProxy) DialUDP(m *M.Metadata) (pc net.PacketConn, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			msg := fmt.Sprintf("recovered UDP panic: %v", r)
+			engine.RecordEvent("ERROR", "TUN", msg)
+			pc, err = nil, fmt.Errorf("%s", msg)
+		}
+	}()
 	d := m.DstIP.Unmap()
 	f := engine.Fam4
 	if d.Is6() {

@@ -48,6 +48,7 @@ object StatusBarSpeedIcon {
         }
     }
 
+    @Synchronized
     fun getIcon(mbps: Double): IconCompat {
         val (num, unit) = formatPair(mbps)
         val key = "$num|$unit"
@@ -70,6 +71,7 @@ object StatusBarSpeedIcon {
         }
     }
 
+    @Synchronized
     fun clearCache() {
         lastKey = null
         cachedIcon = null

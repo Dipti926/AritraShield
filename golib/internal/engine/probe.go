@@ -14,11 +14,11 @@ var probeTargets = [2][]string{
 }
 
 const (
-	probeTimeout       = 1500 * time.Millisecond
-	probeEveryUp       = 6 * time.Second
-	probeEveryUpIdle   = 25 * time.Second
-	probeEveryDown     = 2 * time.Second
-	probeEveryDownIdle = 10 * time.Second
+	probeTimeout           = 1500 * time.Millisecond
+	probeEveryDown         = 5 * time.Second
+	probeEveryDownPowerSav = 30 * time.Second
+	probeEverySuspect      = 10 * time.Second
+	probeEverySuspectPS    = 30 * time.Second
 )
 
 func probe(sl *Slot, f Family) (bool, int64) {
@@ -50,18 +50,13 @@ type probeJob struct {
 	f  Family
 }
 
-// RunProbes checks every adapter's internet access and live latency per address family: new ones
-// immediately, healthy ones every 6 s while active (25 s idle to save battery), and dead ones
-// every 2 s while active (10 s idle) so they rejoin quickly.
+// RunProbes uses passive-first health monitoring: healthy links are NOT actively probed.
+// Probes only run for newly connected (unknown) links, dead links awaiting recovery, or
+// links experiencing repeated real-traffic failures.
 func (s *Scheduler) RunProbes(stop <-chan struct{}) {
-	t := time.NewTicker(time.Second)
+	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-t.C:
-		}
+	runDue := func() {
 		for _, j := range s.probeDue() {
 			go func() {
 				defer j.sl.probing[j.f].Store(false)
@@ -70,14 +65,25 @@ func (s *Scheduler) RunProbes(stop <-chan struct{}) {
 			}()
 		}
 	}
+	runDue()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-s.probeWake:
+			runDue()
+		case <-t.C:
+			runDue()
+		}
+	}
 }
 
-// probeDue returns the (slot, family) pairs that need a probe now and marks them in flight.
+// probeDue returns the (slot, family) pairs that need a connectivity check now and marks them in flight.
 func (s *Scheduler) probeDue() []probeJob {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	idle := !s.hasActiveTrafficLocked()
+	ps := s.powerSave.Load()
 	var due []probeJob
 	for _, sl := range s.slots {
 		if !sl.present {
@@ -87,20 +93,27 @@ func (s *Scheduler) probeDue() []probeJob {
 			if sl.ip(f) == nil || sl.probing[f].Load() {
 				continue
 			}
-			every := probeEveryUp
-			if idle {
-				every = probeEveryUpIdle
-			}
+			var every time.Duration
 			switch sl.state[f] {
 			case stateUnknown:
 				every = 0
 			case stateDown:
 				every = probeEveryDown
-				if idle {
-					every = probeEveryDownIdle
+				if ps {
+					every = probeEveryDownPowerSav
+				}
+			case stateUp:
+				needsRecheck := sl.failStrikes[f] >= 2 ||
+					(!sl.timedOut[f].IsZero() && sl.timedOut[f].After(sl.lastSuccess[f]))
+				if !needsRecheck {
+					continue
+				}
+				every = probeEverySuspect
+				if ps {
+					every = probeEverySuspectPS
 				}
 			}
-			if now.Sub(sl.lastProbe[f]) >= every {
+			if every == 0 || now.Sub(sl.lastProbe[f]) >= every {
 				sl.lastProbe[f] = now
 				sl.probing[f].Store(true)
 				due = append(due, probeJob{sl, f})
@@ -110,19 +123,3 @@ func (s *Scheduler) probeDue() []probeJob {
 	return due
 }
 
-// hasActiveTrafficLocked reports whether any present slot has open flows or recent throughput.
-// Caller holds s.mu.
-func (s *Scheduler) hasActiveTrafficLocked() bool {
-	for _, sl := range s.slots {
-		if !sl.present {
-			continue
-		}
-		if sl.active.Load() > 0 {
-			return true
-		}
-		if sl.rateIn[Fam4]+sl.rateOut[Fam4]+sl.rateIn[Fam6]+sl.rateOut[Fam6] >= 1024 {
-			return true
-		}
-	}
-	return false
-}

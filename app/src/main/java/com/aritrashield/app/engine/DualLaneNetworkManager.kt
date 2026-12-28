@@ -65,11 +65,9 @@ class DualLaneNetworkManager(context: Context) {
 
     private val connectivityManager =
         context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    private val powerManager =
-        context.applicationContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sampleJob: Job? = null
+    @Volatile
     private var isMonitoring = false
 
     private var peakCombinedMbps = 0.0
@@ -100,36 +98,40 @@ class DualLaneNetworkManager(context: Context) {
     }
 
     init {
-        refreshPassiveLinkInfo()
+        scope.launch { refreshPassiveLinkInfo() }
     }
 
     /** Reads current system Wi-Fi / Cellular link properties passively so the UI never looks blank before Start. */
     fun refreshPassiveLinkInfo() {
         if (isMonitoring) return
         runCatching {
-            val all = connectivityManager.allNetworks
+            val active = connectivityManager.activeNetwork
             var wifiStats: NetworkInterfaceStats? = null
             var cellStats: NetworkInterfaceStats? = null
-            for (net in all) {
-                val caps = connectivityManager.getNetworkCapabilities(net) ?: continue
-                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                ) continue
-                val lp = connectivityManager.getLinkProperties(net)
-                val info = NetworkInterfaceStats(
-                    name = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) "Wi-Fi" else "Mobile Data",
-                    isConnected = true,
-                    linkSpeedMbps = (caps.linkDownstreamBandwidthKbps / 1000).coerceAtLeast(0),
-                    localIp = extractIp(lp),
-                    signalStrengthPercent = extractSignalPercent(caps),
-                    dataUsedMb = 0.0,
-                    activeConnections = 0,
-                    liveMbps = 0.0,
-                    weightPercent = 0,
-                    probeStatus = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "ready" else "standby"
-                )
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && wifiStats == null) wifiStats = info
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && cellStats == null) cellStats = info
+            if (active != null) {
+                val caps = connectivityManager.getNetworkCapabilities(active)
+                if (caps != null &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                ) {
+                    val lp = connectivityManager.getLinkProperties(active)
+                    val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    val isCell = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                    val info = NetworkInterfaceStats(
+                        name = if (isWifi) "Wi-Fi" else "Mobile Data",
+                        isConnected = true,
+                        linkSpeedMbps = (caps.linkDownstreamBandwidthKbps / 1000).coerceAtLeast(0),
+                        localIp = extractIp(lp),
+                        signalStrengthPercent = extractSignalPercent(caps),
+                        dataUsedMb = 0.0,
+                        activeConnections = 0,
+                        liveMbps = 0.0,
+                        weightPercent = 0,
+                        probeStatus = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "ready" else "standby"
+                    )
+                    if (isWifi) wifiStats = info
+                    if (isCell) cellStats = info
+                }
             }
             val activeCount = listOfNotNull(wifiStats, cellStats).size
             val share = if (activeCount > 0) 100 / activeCount else 0
@@ -197,7 +199,7 @@ class DualLaneNetworkManager(context: Context) {
             runCatching {
                 // requestNetwork (not registerNetworkCallback) keeps mobile radio alive alongside Wi-Fi.
                 connectivityManager.requestNetwork(request, cb)
-                callbacks += cb
+                synchronized(callbacks) { callbacks += cb }
             }.onFailure {
                 Log.w(TAG, "Failed to request transport $transport", it)
             }
@@ -215,10 +217,14 @@ class DualLaneNetworkManager(context: Context) {
         sampleJob?.cancel()
         sampleJob = null
 
-        for (cb in callbacks) {
+        val snapshot = synchronized(callbacks) {
+            val copy = callbacks.toList()
+            callbacks.clear()
+            copy
+        }
+        for (cb in snapshot) {
             runCatching { connectivityManager.unregisterNetworkCallback(cb) }
         }
-        callbacks.clear()
 
         synchronized(lock) {
             links.clear()
@@ -242,7 +248,7 @@ class DualLaneNetworkManager(context: Context) {
                 dualActiveSeconds = 0L
             )
         }
-        refreshPassiveLinkInfo()
+        scope.launch { refreshPassiveLinkInfo() }
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -380,8 +386,8 @@ class DualLaneNetworkManager(context: Context) {
         sampleJob = scope.launch {
             while (isActive && isMonitoring) {
                 // Slow polling drastically when screen is off to minimize battery drain.
-                val interactive = runCatching { powerManager.isInteractive }.getOrDefault(true)
-                delay(if (interactive) 1000L else 4000L)
+                val interactive = AritraShieldVpnService.screenInteractive.value
+                delay(if (interactive) 1000L else 5000L)
                 updateStatsFromEngine(currentTracked())
             }
         }

@@ -174,18 +174,18 @@ class DnsFilterEngine(
     private fun startLogBatchWriter() {
         engineScope.launch {
             val batch = ArrayList<DnsLogEntity>(64)
-            while (isActive) {
+            for (first in logChannel) {
+                batch.add(first)
+                // Brief coalesce window to batch bursts into a single Room transaction.
                 delay(LOG_FLUSH_INTERVAL_MS)
                 while (batch.size < 128) {
                     val next = logChannel.tryReceive().getOrNull() ?: break
                     batch.add(next)
                 }
-                if (batch.isNotEmpty()) {
-                    runCatching { dnsLogDao.insertLogs(batch) }
-                    batch.clear()
-                    if (flushCounter.incrementAndGet() % 30 == 0) {
-                        runCatching { dnsLogDao.trimOldLogs(MAX_LOG_ROWS) }
-                    }
+                runCatching { dnsLogDao.insertLogs(batch) }
+                batch.clear()
+                if (flushCounter.incrementAndGet() % 30 == 0) {
+                    runCatching { dnsLogDao.trimOldLogs(MAX_LOG_ROWS) }
                 }
             }
         }

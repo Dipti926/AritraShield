@@ -48,6 +48,8 @@ class MainActivity : ComponentActivity() {
     ) { result ->
         if (result.resultCode == RESULT_OK) {
             lifecycleScope.launch { app.engineRepository.startEngine() }
+        } else {
+            com.aritrashield.app.engine.AppCrashLogger.recordEvent("INFO", "VPN", "VPN permission dialog dismissed")
         }
     }
 
@@ -68,7 +70,12 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }.onFailure {
+                com.aritrashield.app.engine.AppCrashLogger.recordException("MainActivity", "Notification permission request failed", it)
+                launchVpnWithPermissionCheck()
+            }
             return
         }
 
@@ -76,11 +83,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchVpnWithPermissionCheck() {
-        val prepareIntent = VpnService.prepare(this)
-        if (prepareIntent != null) {
-            vpnPermissionLauncher.launch(prepareIntent)
-        } else {
-            lifecycleScope.launch { app.engineRepository.startEngine() }
+        try {
+            val prepareIntent = VpnService.prepare(this)
+            if (prepareIntent != null) {
+                vpnPermissionLauncher.launch(prepareIntent)
+            } else {
+                lifecycleScope.launch { app.engineRepository.startEngine() }
+            }
+        } catch (t: Throwable) {
+            com.aritrashield.app.engine.AppCrashLogger.recordException("MainActivity", "Failed to prepare/start VPN", t)
         }
     }
 

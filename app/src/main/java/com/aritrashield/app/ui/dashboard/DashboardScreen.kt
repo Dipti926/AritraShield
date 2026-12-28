@@ -67,6 +67,7 @@ fun DashboardScreen(
     onNavigateToFirewall: () -> Unit,
     onNavigateToBooster: () -> Unit,
     onNavigateToAdBlock: () -> Unit,
+    errorMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isRunning = engineState == EngineState.RUNNING
@@ -209,14 +210,29 @@ fun DashboardScreen(
                     }
 
                     Text(
-                        text = if (isRunning) {
-                            "Unified VpnService active · Dual-Lane bonding & DNS AdBlock protecting your traffic."
-                        } else {
-                            "Tap to start the unified VpnService engine alongside the Shizuku firewall."
+                        text = when {
+                            isRunning -> "Unified VpnService active · Dual-Lane bonding & DNS AdBlock protecting your traffic."
+                            engineState == EngineState.ERROR -> "Engine stopped after an error. Review details below or in Booster → Diagnostics."
+                            else -> "Tap to start the unified VpnService engine alongside the Shizuku firewall."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = heroContentColor.copy(alpha = 0.8f)
                     )
+
+                    if (engineState == EngineState.ERROR && !errorMessage.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

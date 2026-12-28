@@ -45,6 +45,7 @@ class FirewallViewModel(
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
     private val _installedApps = MutableStateFlow<List<FirewallAppInfo>>(emptyList())
+    val allApps: StateFlow<List<FirewallAppInfo>> = _installedApps.asStateFlow()
 
     val shizukuStatus: StateFlow<ShizukuStatus> = shizukuManager.status
     val shizukuDiagnostics: StateFlow<ShizukuDiagnostics> = shizukuManager.diagnostics

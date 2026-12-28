@@ -84,9 +84,18 @@ fun AritraShieldRoot(
     val showLiveNotification by adBlockViewModel.showLiveNotification.collectAsStateWithLifecycle()
     val blockQuic by adBlockViewModel.blockQuic.collectAsStateWithLifecycle()
     val bypassedPackages by adBlockViewModel.bypassedPackages.collectAsStateWithLifecycle()
+    val bypassApps by firewallViewModel.allApps.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     val appRef = remember(context) { context.applicationContext as com.aritrashield.app.AritraShieldApp }
     val diagLogs by appRef.dualLaneNetworkManager.diagLogs.collectAsStateWithLifecycle()
+    val crashEvents by com.aritrashield.app.engine.AppCrashLogger.events.collectAsStateWithLifecycle()
+    val lastCrashTrace by com.aritrashield.app.engine.AppCrashLogger.lastCrashTrace.collectAsStateWithLifecycle()
+    val lastErrorMessage by com.aritrashield.app.engine.AritraShieldVpnService.lastErrorMessage.collectAsStateWithLifecycle()
+    val combinedDiagLogs = remember(diagLogs, crashEvents) {
+        (diagLogs + crashEvents)
+            .sortedByDescending { it.timestamp }
+            .take(80)
+    }
 
     LaunchedEffect(feedbackMessage) {
         feedbackMessage?.let { msg ->
@@ -149,7 +158,8 @@ fun AritraShieldRoot(
                     onShizukuAction = { firewallViewModel.handleShizukuAction() },
                     onNavigateToFirewall = { navigateTab(AritraShieldDestination.FIREWALL) },
                     onNavigateToBooster = { navigateTab(AritraShieldDestination.BOOSTER) },
-                    onNavigateToAdBlock = { navigateTab(AritraShieldDestination.ADBLOCK) }
+                    onNavigateToAdBlock = { navigateTab(AritraShieldDestination.ADBLOCK) },
+                    errorMessage = lastErrorMessage
                 )
             }
             composable(AritraShieldDestination.FIREWALL.route) {
@@ -184,10 +194,12 @@ fun AritraShieldRoot(
                     blockQuic = blockQuic,
                     onToggleBlockQuic = adBlockViewModel::setBlockQuic,
                     bypassedPackages = bypassedPackages,
-                    availableApps = firewallApps,
+                    availableApps = bypassApps,
                     onToggleBypassApp = adBlockViewModel::toggleBypassedPackage,
-                    diagLogs = diagLogs,
-                    onClearDiagLogs = { appRef.dualLaneNetworkManager.clearDiagLogs() }
+                    diagLogs = combinedDiagLogs,
+                    onClearDiagLogs = { appRef.dualLaneNetworkManager.clearDiagLogs() },
+                    lastCrashTrace = lastCrashTrace,
+                    onClearCrashLog = { com.aritrashield.app.engine.AppCrashLogger.clearCrashLog() }
                 )
             }
             composable(AritraShieldDestination.ADBLOCK.route) {

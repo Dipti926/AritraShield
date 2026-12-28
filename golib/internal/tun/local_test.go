@@ -53,3 +53,21 @@ func TestLocalSubnetSkipsBalancing(t *testing.T) {
 	pc.Close()
 	nics.SetLocal(nil)
 }
+
+func TestDialUDPDnsLocalAddrNotNil(t *testing.T) {
+	nics.SetLocal(nil)
+	p := tunProxy{engine.NewBalancer(engine.NewScheduler(nil))}
+	for _, ip := range []string{"1.1.1.1", "2606:4700:4700::1111"} {
+		m := &M.Metadata{DstIP: netip.MustParseAddr(ip), DstPort: 53}
+		pc, err := p.DialUDP(m)
+		if err != nil {
+			t.Fatalf("DialUDP(%s:53) failed: %v", ip, err)
+		}
+		if addr := pc.LocalAddr(); addr == nil || addr.String() == "" {
+			pc.Close()
+			t.Fatalf("DialUDP(%s:53) returned PacketConn with nil/empty LocalAddr()", ip)
+		}
+		pc.Close()
+	}
+}
+

@@ -2,6 +2,45 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.7.0] — 2026-12-28
+
+### Fixed (Immediate Force-Close Crash on "Start VPN Service")
+- **Fixed Go nil-interface dereference panic (`SIGABRT`) on first DNS query (`golib/internal/dnsblock/filter.go`):**
+  - `dnsblock.WrapPacketConnWithFailover(nil, ...)` left `net.PacketConn` as `nil` while `(*PacketConn)` did not implement `LocalAddr()`, causing `tun2socks/v2/tunnel/udp.go:32` to crash immediately upon starting the VPN service.
+  - Implemented `(*PacketConn).LocalAddr()`, added `ctx`/`cancel` cleanup on `Close()`, added `defer recover()` panic guards inside `WriteTo`, `DialContext`, and `DialUDP`, added `c.PacketConn == nil` guards and `alternateDNS` failover if the secondary link fails the original DNS IP, and added regression tests in `dnsblock/filter_test.go` and `tun/local_test.go`.
+- **Fixed Android 14+ Foreground Service type & `startForeground()` crash (`AndroidManifest.xml`, `AritraShieldVpnService.kt`):**
+  - Replaced `FOREGROUND_SERVICE_SYSTEM_EXEMPTED` with `android:foregroundServiceType="specialUse"` (`PROPERTY_SPECIAL_USE_FGS_SUBTYPE`), `android:exported="false"`, and `android:permission="android.permission.BIND_VPN_SERVICE"`.
+  - Switched to `ServiceCompat.startForeground(..., FOREGROUND_SERVICE_TYPE_SPECIAL_USE)` wrapped in `try/catch (Throwable)` with safe notification channel creation and fallback small icon handling for OEM ROMs.
+- **Moved all VPN & Network I/O strictly off the main thread:**
+  - Refactored `AritraShieldVpnService` with `engineMutex`, `Dispatchers.IO`, and `CompletableDeferred` (replacing main-thread `Handler` and blocking calls).
+  - Guarded `VpnService.prepare()`, `builder.establish()`, `POST_NOTIFICATIONS`, and Shizuku listener registrations with `try/catch (Throwable)` and `AppCrashLogger` reporting.
+- **Fixed silently broken Per-App VPN Bypass:**
+  - Replaced broken `runBlocking { flow.collect { throw CancellationException() } }` (which always returned an empty set) with `bypassedPackages.first()` on `Dispatchers.IO`, and wired unfiltered `FirewallViewModel.allApps` into the bypass picker.
+
+### Improved (Passive Health Monitoring, Battery Efficiency & Power-Save Mode)
+- **Passive-first health monitoring (`golib/internal/engine/balancer.go`, `probe.go`, `sched.go`):**
+  - Every successful TCP dial records real passive handshake RTT (`RecordSuccessRtt`) directly from user traffic.
+  - Healthy `stateUp` links are no longer periodically probed unless `failStrikes >= 2` or recent timeouts exceed successes (`stateUnknown` receives an initial probe; `stateDown` backs off `5 s` / `30 s` power-save).
+  - `RunProbes` wakes reactively via `probeWake` channel on link changes, suspects, or failures.
+- **Screen-off power-save mode (`Netmerge.setPowerSaveMode`):**
+  - `AritraShieldVpnService` listens to `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON`, preferring a single low-power link (Wi-Fi when healthy, else lowest RTT) while idle and adjusting Go tick interval (`1 s` → `5 s`), Android sampling (`1 s` → `5 s`), and DNS log draining (`2 s` → `8 s`).
+  - Replaced `DnsFilterEngine` polling loop (`delay(1000)`) with event-driven `Channel` batching, suspended notification/DNS drainers cleanly when stopped/screen-off, and removed deprecated `connectivityManager.allNetworks` in `DualLaneNetworkManager.kt`.
+- **Synchronized status bar icon cache & callback safety:**
+  - Added `@Synchronized` to `StatusBarSpeedIcon.getIcon`/`clearCache` and `synchronized(callbacks)` around `DualLaneNetworkManager` network callback registration/unregistration.
+
+### Added (In-App Crash & Exception Diagnostics)
+- **`AppCrashLogger` (`app/src/main/java/com/aritrashield/app/engine/AppCrashLogger.kt`):**
+  - Installs a global `Thread.UncaughtExceptionHandler` writing synchronously to `filesDir/last_crash.log` and exposing live events and stack traces in-app without needing ADB.
+- **Dashboard Error Banner & Booster Stack Trace Viewer:**
+  - `Home` Hero card displays the exact `errorMessage` when `EngineState.ERROR` occurs.
+  - `Booster` → *Engine Diagnostics* merges crash/exception events with Go network diagnostics and displays a scrollable monospaced **Last Crash / Exception Trace** panel with **Copy** and **Clear** buttons.
+
+### Kept & Verified
+- Dual-lane Wi-Fi + Cellular bonding (MTU `1400`, strict connection pinning, `VpnService.protect(fd)` + `android_setsocknetwork()`, 60 s UDP/QUIC + Block QUIC toggle, DNS TTL cache + 1.5 s failover).
+- Hybrid VPN Go DNS AdBlocker + Shizuku System Private DNS, 24h performance stats, session timer, and status bar speed badge.
+- 3-state **NetCordon-style Shizuku Firewall** (**Allow** / **Soft Allow** / **Block**).
+- Persistent signing keystore (`SHA-256: AD:93:6F:F6:DC:D8:09:28:CF:5B:38:DF:F7:DC:DE:61:D8:24:7D:E2:7F:19:9D:26:68:77:BD:5F:C6:2D:8F:1D`) — installs directly over `v2.1.1`–`v2.6.0`.
+
 ## [v2.6.0] — 2026-12-28
 
 ### Fixed (Root Causes Behind YouTube, Website & DNS Failures)

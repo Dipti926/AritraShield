@@ -20,7 +20,7 @@
   <a href="https://github.com/Dipti926"><img src="https://img.shields.io/badge/Owner-Dipti926-38bdf8?style=flat-square&logo=github&logoColor=white" alt="Owner Dipti926" /></a>
 </p>
 
-**[🌐 Landing Page](https://dipti926.github.io/AritraShield/)** · **[⬇️ Download v2.6.0 Release APK](https://github.com/Dipti926/AritraShield/releases/download/v2.6.0/AritraShield-v2.6.0-release.apk)** · **[🐞 Debug APK](https://github.com/Dipti926/AritraShield/releases/download/v2.6.0/AritraShield-v2.6.0-debug.apk)** · **[📋 Changelog](CHANGELOG.md)** · **[✉️ Report Bug / Contact](https://github.com/Dipti926/AritraShield/issues)**
+**[🌐 Landing Page](https://dipti926.github.io/AritraShield/)** · **[⬇️ Download v2.7.0 Release APK](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-release.apk)** · **[🐞 Debug APK](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-debug.apk)** · **[📋 Changelog](CHANGELOG.md)** · **[✉️ Report Bug / Contact](https://github.com/Dipti926/AritraShield/issues)**
 
 </div>
 
@@ -76,8 +76,8 @@ AritraShield brings three flagship networking & privacy tools together on Androi
 
 | Build | File | Notes |
 | :--- | :--- | :--- |
-| **Release** *(Recommended)* | [`AritraShield-v2.6.0-release.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.6.0/AritraShield-v2.6.0-release.apk) | Optimized production build (~22.2 MB) |
-| **Debug** | [`AritraShield-v2.6.0-debug.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.6.0/AritraShield-v2.6.0-debug.apk) | Debuggable build, same signing key (~29.4 MB) |
+| **Release** *(Recommended)* | [`AritraShield-v2.7.0-release.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-release.apk) | Optimized production build (~22.2 MB) |
+| **Debug** | [`AritraShield-v2.7.0-debug.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-debug.apk) | Debuggable build, same signing key (~29.4 MB) |
 
 > **Tip on Speed Tests:** Multi-connection benchmarks (**Fast.com**, **Ookla Speedtest Multi**) accurately measure bonded dual-lane throughput. Google Search's embedded single-stream speed test widget (`M-Lab`) can error when traffic splits across two different public IPs/families — switch to **Failover** mode if testing specifically with Google's widget.
 
@@ -135,6 +135,7 @@ export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
 - [x] **`v2.4.0`** — Instant speed + RTT-aware traffic allocation, live latency readout, native Go UDP:53 DNS AdBlocker & Shizuku System Private DNS.
 - [x] **`v2.5.0`** — AdBlock Performance (24h blocked count, block rate %, session timer), Status Bar speed indicator, live notification settings, real-time Network Binding Gain card, and idle-aware battery optimizations.
 - [x] **`v2.6.0`** — Core stability overhaul: fixed DNS reader timeout bug, TTL-respecting DNS cache + 1.5s dual-network failover, MTU `1400`, explicit `VpnService.protect(fd)` + `android_setsocknetwork()`, 60s UDP/QUIC + Block QUIC toggle, failure-strike & RTT>250ms penalties, Per-App VPN Bypass, Diagnostics Log, and live `KB/s`/`MB/s` readouts.
+- [x] **`v2.7.0`** — Immediate Start VPN crash fix (`LocalAddr()` Go nil-deref panic, Android 14+ `specialUse` FGS, off-main-thread `Dispatchers.IO` service), fixed Per-App VPN Bypass, passive-first TCP RTT monitoring + screen-off power-save mode, and in-app `AppCrashLogger` stack trace viewer with Copy/Clear.
 
 ---
 

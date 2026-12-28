@@ -68,6 +68,7 @@ type Slot struct {
 	rttMs           [2]int64          // AritraShield: latest TCP handshake RTT from probe (ms)
 	failStrikes     [2]int64          // AritraShield: recent connection/timeout failure strikes
 	lastFail        [2]time.Time      // AritraShield: timestamp of last strike for decay
+	lastSuccess     [2]time.Time      // AritraShield: timestamp of last successful real-traffic connect/probe
 
 	// The adapter's total traffic from the OS's counters (all apps, not only net-merge's flows).
 	linkIn, linkOut         uint64
@@ -175,14 +176,37 @@ type Scheduler struct {
 	primaryOnly string
 	// AritraShield: aggressive speed+RTT allocation (sends most traffic to the fastest link immediately).
 	aggressiveSpeed bool
-	now             func() time.Time
+	// AritraShield: when true (screen off), reduce wakeups and prefer the single lowest-power healthy link.
+	powerSave atomic.Bool
+	// AritraShield: wakes RunProbes immediately when links are added or fail.
+	probeWake chan struct{}
+	now       func() time.Time
 }
 
-// SetAggressiveSpeed enables fast-reacting speed + RTT weighted allocation (floor 0.12, tau 0.8s/8s).
+// SetAggressiveSpeed enables fast-reacting speed + RTT weighted allocation.
 func (s *Scheduler) SetAggressiveSpeed(on bool) {
 	s.mu.Lock()
 	s.aggressiveSpeed = on
 	s.mu.Unlock()
+}
+
+// SetPowerSave toggles screen-off low-power mode (prefers Wi-Fi / lowest-latency single link).
+func (s *Scheduler) SetPowerSave(on bool) {
+	s.powerSave.Store(on)
+}
+
+func (s *Scheduler) PowerSave() bool {
+	return s.powerSave.Load()
+}
+
+func (s *Scheduler) wakeProbe() {
+	if s.probeWake == nil {
+		return
+	}
+	select {
+	case s.probeWake <- struct{}{}:
+	default:
+	}
 }
 
 // SetPrimaryOnly restricts healthy selection to the named adapter when non-empty,
@@ -194,7 +218,10 @@ func (s *Scheduler) SetPrimaryOnly(name string) {
 }
 
 func NewScheduler(nics []nics.Nic) *Scheduler {
-	s := &Scheduler{now: time.Now}
+	s := &Scheduler{
+		now:       time.Now,
+		probeWake: make(chan struct{}, 1),
+	}
 	s.Update(nics)
 	return s
 }
@@ -319,6 +346,7 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 		}
 	}
 	s.slots = kept
+	s.wakeProbe()
 }
 
 // A NIC counts as measured once it has carried this much (bytes/s, about 0.4 Mbit/s).
@@ -612,6 +640,23 @@ func (s *Scheduler) AcquireDest(f Family, skip map[string]struct{}, dest string)
 				break
 			}
 		}
+	} else if s.powerSave.Load() && len(pool) > 1 {
+		var preferred *Slot
+		for _, sl := range pool {
+			if sl.key == "Wi-Fi" {
+				preferred = sl
+				break
+			}
+		}
+		if preferred == nil {
+			preferred = pool[0]
+			for _, sl := range pool[1:] {
+				if sl.rttMs[f] > 0 && (preferred.rttMs[f] == 0 || sl.rttMs[f] < preferred.rttMs[f]) {
+					preferred = sl
+				}
+			}
+		}
+		pool = []*Slot{preferred}
 	}
 	// Random start so ties don't resonate with the arrival pattern (a rotating counter can
 	// lock onto e.g. "every third flow is a short DNS-like one" and starve an adapter).
@@ -758,6 +803,7 @@ func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 	case up:
 		sl.state[f] = stateUp
 		sl.downUntil[f] = time.Time{}
+		sl.lastSuccess[f] = s.now()
 		if sl.failStrikes[f] > 0 {
 			sl.failStrikes[f]--
 		}
@@ -784,6 +830,38 @@ func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 			fam = "IPv6"
 		}
 		RecordEvent("INFO", "LINK", name+" ("+fam+") → "+nowState.String())
+	}
+}
+
+// RecordSuccessRtt passively updates link health and latency from a real TCP handshake,
+// eliminating the need for periodic background probe pings on healthy links.
+func (s *Scheduler) RecordSuccessRtt(sl *Slot, f Family, rttMs int64) {
+	s.mu.Lock()
+	was := sl.state[f]
+	if was == stateDown {
+		sl.state[f] = stateUp
+	}
+	sl.downUntil[f] = time.Time{}
+	sl.lastSuccess[f] = s.now()
+	if sl.failStrikes[f] > 0 {
+		sl.failStrikes[f]--
+	}
+	if rttMs > 0 {
+		if sl.rttMs[f] == 0 {
+			sl.rttMs[f] = rttMs
+		} else {
+			sl.rttMs[f] = (sl.rttMs[f] + rttMs*2) / 3
+		}
+	}
+	name := sl.Name
+	nowState := sl.state[f]
+	s.mu.Unlock()
+	if was == stateDown && nowState == stateUp {
+		fam := "IPv4"
+		if f == Fam6 {
+			fam = "IPv6"
+		}
+		RecordEvent("INFO", "LINK", name+" ("+fam+") → up")
 	}
 }
 
@@ -820,7 +898,7 @@ func (s *Scheduler) AcquireBestLatency(f Family, skipKey string) *Slot {
 }
 
 // timedOutMemory is how long a timed-out connection counts against its family's next probe.
-const timedOutMemory = 2 * probeEveryUp
+const timedOutMemory = 12 * time.Second
 
 // Suspect records that a connection in this family timed out (see SetState).
 func (s *Scheduler) Suspect(sl *Slot, f Family) {
@@ -831,6 +909,7 @@ func (s *Scheduler) Suspect(sl *Slot, f Family) {
 		sl.failStrikes[f]++
 	}
 	s.mu.Unlock()
+	s.wakeProbe()
 }
 
 // busyCarrying reports whether net-merge is moving real data over the network: receiving it, or
@@ -856,6 +935,7 @@ func (s *Scheduler) Fail(sl *Slot, f Family, cooldown time.Duration) {
 	name := sl.Name
 	s.mu.Unlock()
 	sl.failed.Add(1)
+	s.wakeProbe()
 	RecordEvent("WARN", "FAIL", name+" sidelined for "+cooldown.String())
 }
 

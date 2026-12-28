@@ -82,13 +82,15 @@ class UnifiedNetworkEngineRepository(
             }
         }
 
-        // Drain native Go in-tunnel DNS logs into Room in batches (battery-friendly when screen off)
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        // Drain native Go in-tunnel DNS logs into Room only while VPN is running (zero idle wakeups).
         scope.launch {
             var tick = 0
             while (true) {
-                val interactive = runCatching { powerManager.isInteractive }.getOrDefault(true)
-                kotlinx.coroutines.delay(if (interactive) 1500L else 6000L)
+                if (AritraShieldVpnService.engineState.value != EngineState.RUNNING) {
+                    AritraShieldVpnService.engineState.first { it == EngineState.RUNNING }
+                }
+                val interactive = AritraShieldVpnService.screenInteractive.value
+                kotlinx.coroutines.delay(if (interactive) 2000L else 8000L)
                 val raw = runCatching { netmerge.Netmerge.drainDnsLogs() }.getOrNull()
                 if (!raw.isNullOrBlank() && raw != "[]") {
                     runCatching {
@@ -167,14 +169,31 @@ class UnifiedNetworkEngineRepository(
         val intent = Intent(context, AritraShieldVpnService::class.java).apply {
             action = AritraShieldVpnService.ACTION_START
         }
-        ContextCompat.startForegroundService(context, intent)
+        runCatching {
+            ContextCompat.startForegroundService(context, intent)
+        }.onFailure {
+            com.aritrashield.app.engine.AppCrashLogger.recordException(
+                "UnifiedRepo",
+                "Failed to launch AritraShieldVpnService",
+                it
+            )
+        }
     }
 
     override suspend fun stopEngine() {
+        if (engineState.value == EngineState.STOPPED) return
         val intent = Intent(context, AritraShieldVpnService::class.java).apply {
             action = AritraShieldVpnService.ACTION_STOP
         }
-        context.startService(intent)
+        runCatching {
+            context.startService(intent)
+        }.onFailure {
+            com.aritrashield.app.engine.AppCrashLogger.recordException(
+                "UnifiedRepo",
+                "Failed to stop AritraShieldVpnService",
+                it
+            )
+        }
     }
 
     override suspend fun toggleEngine() {
