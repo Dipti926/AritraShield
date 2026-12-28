@@ -325,8 +325,9 @@ private fun InterfaceCard(
                             text = stats.name,
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
+                        val rttSuffix = if (stats.rttMs > 0) " · ${stats.rttMs} ms" else ""
                         Text(
-                            text = "IP: ${stats.localIp} · ${stats.probeStatus.uppercase(Locale.US)}",
+                            text = "IP: ${stats.localIp} · ${stats.probeStatus.uppercase(Locale.US)}$rttSuffix",
                             style = MaterialTheme.typography.bodyMedium,
                             color = when (stats.probeStatus) {
                                 "up" -> Color(0xFF10B981)

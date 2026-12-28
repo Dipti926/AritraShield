@@ -78,7 +78,7 @@ func (b *Balancer) V6State() string {
 }
 
 func NewBalancer(s *Scheduler) *Balancer {
-	return &Balancer{S: s, ConnectTimeout: 8 * time.Second, FailCooldown: 15 * time.Second}
+	return &Balancer{S: s, ConnectTimeout: 4 * time.Second, FailCooldown: 10 * time.Second}
 }
 
 // Windows socket error codes; the portable syscall.E* constants don't match them on Windows.

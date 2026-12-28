@@ -65,6 +65,7 @@ type Slot struct {
 	base            float64           // Android: the starting weight, from the system's speed estimate
 	peakUp          [2]float64        // Android: like peak, for upload (rateOut) alone
 	dest            [2]map[string]int // Android: open flows per group (see GroupKey)
+	rttMs           [2]int64          // AritraShield: latest TCP handshake RTT from probe (ms)
 
 	// The adapter's total traffic from the OS's counters (all apps, not only net-merge's flows).
 	linkIn, linkOut         uint64
@@ -155,6 +156,7 @@ type SlotStats struct {
 	LinkIn, LinkOut   float64 // through the adapter by any app, from the OS's counters (bytes/s)
 	Peak, Peak6       float64
 	LimitMbps         float64 // cap in Mbit/s, 0 = unlimited
+	RttMs             int64   // AritraShield: latest measured TCP handshake RTT (ms)
 }
 
 // Scheduler uses weighted least-busy-flows per address family. Automatic mode
@@ -169,7 +171,16 @@ type Scheduler struct {
 	uploading bool
 	// AritraShield: when non-empty (Failover mode), prefer this adapter if it is healthy.
 	primaryOnly string
-	now         func() time.Time
+	// AritraShield: aggressive speed+RTT allocation (sends most traffic to the fastest link immediately).
+	aggressiveSpeed bool
+	now             func() time.Time
+}
+
+// SetAggressiveSpeed enables fast-reacting speed + RTT weighted allocation (floor 0.12, tau 0.8s/8s).
+func (s *Scheduler) SetAggressiveSpeed(on bool) {
+	s.mu.Lock()
+	s.aggressiveSpeed = on
+	s.mu.Unlock()
 }
 
 // SetPrimaryOnly restricts healthy selection to the named adapter when non-empty,
@@ -407,11 +418,17 @@ func (s *Scheduler) Tick(dt time.Duration) {
 				if sl.peak[f] == 0 {
 					sl.peak[f] = r
 				} else {
-					// Fast but smoothed growth, slower decay. Neither a single burst
-					// nor a quiet tick should abruptly invert link preference.
+					// Fast ramp-up in aggressive speed mode so the faster link dominates immediately.
 					tau := 2.0
+					if s.aggressiveSpeed {
+						tau = 0.8
+					}
 					if r < sl.peak[f] {
-						tau = 30
+						if s.aggressiveSpeed {
+							tau = 8.0
+						} else {
+							tau = 30
+						}
 					}
 					sl.peak[f] += (r - sl.peak[f]) * (1 - math.Exp(-sec/tau))
 				}
@@ -458,21 +475,47 @@ func (s *Scheduler) Tick(dt time.Duration) {
 		if !s.auto {
 			continue
 		}
+		// Compute lowest observed RTT among live links for instant latency-biased weights.
+		var minRtt int64
+		for _, sl := range s.slots {
+			if sl.present && sl.ip(f) != nil && sl.rttMs[f] > 0 {
+				if minRtt == 0 || sl.rttMs[f] < minRtt {
+					minRtt = sl.rttMs[f]
+				}
+			}
+		}
+		activeFloor := MinWeight
+		if s.aggressiveSpeed {
+			activeFloor = 0.12
+		}
 		for _, sl := range s.slots {
 			if !sl.present || sl.ip(f) == nil {
 				continue
 			}
 			switch {
 			case live < 2 || !measured:
-				// Until every network is measured, start from the system's estimate (see SetNetworks).
-				sl.weight[f] = sl.base
-				if sl.weight[f] <= 0 {
-					sl.weight[f] = 1
+				w := sl.base
+				if w <= 0 {
+					w = 1
 				}
+				// Before throughput is measured, bias toward lower-latency link immediately.
+				if s.aggressiveSpeed && minRtt > 0 && sl.rttMs[f] > 0 {
+					rttRatio := float64(minRtt) / float64(sl.rttMs[f])
+					w = math.Max(activeFloor, w*rttRatio)
+				}
+				sl.weight[f] = w
 			case s.uploading && upMeasured:
-				sl.weight[f] = math.Max(sl.floor(maxUp), sl.peakUp[f]/maxUp)
+				fl := sl.floor(maxUp)
+				if s.aggressiveSpeed && sl.limitMbps() == 0 {
+					fl = activeFloor
+				}
+				sl.weight[f] = math.Max(fl, sl.peakUp[f]/maxUp)
 			default:
-				sl.weight[f] = math.Max(sl.floor(maxPeak), sl.peak[f]/maxPeak)
+				fl := sl.floor(maxPeak)
+				if s.aggressiveSpeed && sl.limitMbps() == 0 {
+					fl = activeFloor
+				}
+				sl.weight[f] = math.Max(fl, sl.peak[f]/maxPeak)
 			}
 		}
 	}
@@ -565,13 +608,17 @@ func (s *Scheduler) AcquireDest(f Family, skip map[string]struct{}, dest string)
 	start := rand.IntN(len(pool))
 	var best *Slot
 	bestScore, bestSib := math.Inf(1), 0
+	sibFloor := MinWeight
+	if s.aggressiveSpeed {
+		sibFloor = 0.12
+	}
 	for i := range pool {
 		sl := pool[(start+i)%len(pool)]
 		var score float64
 		sib := 0
 		if siblings && maxW > 0 {
 			sib = sl.busySiblings(f, dest)
-			score = float64(sib+1) / math.Max(sl.weight[f]/maxW, MinWeight)
+			score = float64(sib+1) / math.Max(sl.weight[f]/maxW, sibFloor)
 		} else {
 			load := sl.actF[f].Load()
 			if s.auto {
@@ -579,7 +626,10 @@ func (s *Scheduler) AcquireDest(f Family, skip map[string]struct{}, dest string)
 			}
 			score = float64(load+1) / sl.weight[f]
 		}
-		if score < bestScore || (score == bestScore && siblings && sib < bestSib) {
+		betterTie := score == bestScore && (
+			(s.aggressiveSpeed && sl.rttMs[f] > 0 && best != nil && (best.rttMs[f] == 0 || sl.rttMs[f] < best.rttMs[f])) ||
+				(siblings && sib < bestSib))
+		if score < bestScore || betterTie {
 			best, bestScore, bestSib = sl, score, sib
 		}
 	}
@@ -680,16 +730,29 @@ func (s *Scheduler) CloseGone() int {
 // Data in the probed family proves that family works. Data in the other family only shows that the
 // network is full, so it vouches for this family only until a real connection in it times out as well.
 func (s *Scheduler) SetState(sl *Slot, f Family, up bool) {
+	s.SetStateWithRtt(sl, f, up, 0)
+}
+
+func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
 	case up:
 		sl.state[f] = stateUp
 		sl.downUntil[f] = time.Time{}
+		if rttMs > 0 {
+			if sl.rttMs[f] == 0 {
+				sl.rttMs[f] = rttMs
+			} else {
+				// Fast EWMA for responsive latency tracking
+				sl.rttMs[f] = (sl.rttMs[f] + rttMs*2) / 3
+			}
+		}
 	case sl.busyCarrying() && (sl.carrying(f) || s.now().Sub(sl.timedOut[f]) >= timedOutMemory):
 		// set aside: the next regular probe decides
 	default:
 		sl.state[f] = stateDown
+		sl.rttMs[f] = 0
 	}
 }
 
@@ -731,6 +794,10 @@ func (s *Scheduler) Snapshot() []SlotStats {
 	out := make([]SlotStats, 0, len(s.slots))
 	for _, sl := range s.slots {
 		a := sl.addr.Load()
+		rtt := sl.rttMs[Fam4]
+		if sl.rttMs[Fam6] > 0 && (rtt == 0 || sl.rttMs[Fam6] < rtt) {
+			rtt = sl.rttMs[Fam6]
+		}
 		st := SlotStats{
 			Name: sl.Name, State: "-", State6: "-", Present: sl.present,
 			Weight: sl.weight[Fam4], Weight6: sl.weight[Fam6],
@@ -741,6 +808,7 @@ func (s *Scheduler) Snapshot() []SlotStats {
 			LinkIn: sl.linkRateIn, LinkOut: sl.linkRateOut,
 			Peak: sl.peak[Fam4], Peak6: sl.peak[Fam6],
 			LimitMbps: sl.limitMbps(),
+			RttMs:     rtt,
 		}
 		if a.ip4 != nil {
 			st.IP, st.State = a.ip4.String(), sl.state[Fam4].String()

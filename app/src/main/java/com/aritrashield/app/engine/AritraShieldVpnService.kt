@@ -246,6 +246,14 @@ class AritraShieldVpnService : VpnService() {
 
         _engineState.value = EngineState.RUNNING
         startNotificationUpdater()
+        serviceScope.launch {
+            runCatching {
+                app.dnsFilterEngine.loadCachedBlocklists()
+                netmerge.Netmerge.setWhitelistDomains(app.dnsFilterEngine.exportWhitelistText())
+                netmerge.Netmerge.setBlocklistDomains(app.dnsFilterEngine.exportBlockedDomainsText())
+                netmerge.Netmerge.setAdBlockEnabled(app.engineRepository.adBlockStats.value.enabled)
+            }
+        }
         Log.i(TAG, "AritraShield Dual-Lane Engine started with ${tracked.size} network(s)")
     }
 

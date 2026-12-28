@@ -8,7 +8,7 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class DualLaneMode(val label: String, val description: String) {
-    SMART_BALANCE("Smart Balance", "Auto-weighted — measures live speed of each link and sends more traffic to the faster one"),
+    SMART_BALANCE("Smart Balance", "Instant speed & latency-weighted — routes most traffic through the fastest link"),
     SPEED_BOOST("Speed Boost", "Even split — spreads parallel connections evenly across Wi-Fi & Mobile Data"),
     FAILOVER("Failover", "Backup mode — stays on Wi-Fi while healthy, instant switch to Mobile Data on drop")
 }
@@ -46,7 +46,8 @@ data class NetworkInterfaceStats(
     val activeConnections: Int,
     val liveMbps: Double = 0.0,
     val weightPercent: Int = 0,
-    val probeStatus: String = "idle"
+    val probeStatus: String = "idle",
+    val rttMs: Int = 0
 )
 
 data class DualLaneStats(

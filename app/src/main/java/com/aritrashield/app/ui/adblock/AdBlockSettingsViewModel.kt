@@ -28,9 +28,29 @@ class AdBlockSettingsViewModel(
     val dynamicColor: StateFlow<Boolean> = preferences.dynamicColor
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    val privateDnsEnabled: StateFlow<Boolean> = preferences.privateDnsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val privateDnsHost: StateFlow<String> = preferences.privateDnsHost
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "dns.adguard-dns.com")
+
     fun toggleAdBlock(enabled: Boolean) {
         viewModelScope.launch {
             engineRepository.setAdBlockEnabled(enabled)
+        }
+    }
+
+    fun setPrivateDnsConfig(enabled: Boolean, host: String) {
+        viewModelScope.launch {
+            preferences.setPrivateDnsConfig(enabled, host)
+        }
+    }
+
+    fun syncBlocklists() {
+        viewModelScope.launch {
+            if (engineRepository is com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository) {
+                engineRepository.syncBlocklists()
+            }
         }
     }
 
@@ -49,6 +69,9 @@ class AdBlockSettingsViewModel(
     fun toggleBlocklist(entity: BlocklistEntity, enabled: Boolean) {
         viewModelScope.launch {
             blocklistDao.setEnabled(entity.id, enabled)
+            if (engineRepository is com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository) {
+                engineRepository.syncBlocklists()
+            }
         }
     }
 
@@ -64,6 +87,9 @@ class AdBlockSettingsViewModel(
                     isCustom = true
                 )
             )
+            if (engineRepository is com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository) {
+                engineRepository.syncBlocklists()
+            }
         }
     }
 

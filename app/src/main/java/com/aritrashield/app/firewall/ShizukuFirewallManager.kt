@@ -171,6 +171,50 @@ class ShizukuFirewallManager(
     }
 
     /**
+     * Enables or disables Android system-wide Private DNS (DNS-over-TLS) adblocking via Shizuku.
+     * Works alongside the VPN's native UDP:53 filter so bypassed apps and non-VPN periods stay protected.
+     */
+    suspend fun setPrivateDnsAdBlock(
+        enabled: Boolean,
+        hostname: String = "dns.adguard-dns.com"
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (_status.value != ShizukuStatus.READY) {
+            return@withContext false to "Start Shizuku to configure system Private DNS"
+        }
+        val cleanHost = hostname.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/")
+        val cmd = if (enabled) {
+            if (cleanHost.isBlank() || !cleanHost.contains('.')) {
+                return@withContext false to "Enter a valid Private DNS hostname"
+            }
+            "settings put global private_dns_mode hostname && settings put global private_dns_specifier $cleanHost"
+        } else {
+            "settings put global private_dns_mode opportunistic"
+        }
+        val (ok, out) = execShell(cmd)
+        _diagnostics.value = _diagnostics.value.copy(
+            lastCommand = if (enabled) "Private DNS -> $cleanHost" else "Private DNS -> Automatic",
+            lastResult = if (ok) "OK" else out.ifBlank { "Command failed" }
+        )
+        ok to if (ok) {
+            if (enabled) "System Private DNS set to $cleanHost" else "System Private DNS restored to Automatic"
+        } else {
+            out.ifBlank { "Unable to update Private DNS via Shizuku" }
+        }
+    }
+
+    suspend fun getPrivateDnsStatus(): String = withContext(Dispatchers.IO) {
+        if (_status.value != ShizukuStatus.READY) return@withContext "Shizuku offline"
+        val (okMode, mode) = execShell("settings get global private_dns_mode")
+        val (_, host) = execShell("settings get global private_dns_specifier")
+        if (!okMode) return@withContext "Unknown"
+        when (mode.trim()) {
+            "hostname" -> "Active: ${host.trim().ifBlank { "custom" }}"
+            "off" -> "Off"
+            else -> "Automatic"
+        }
+    }
+
+    /**
      * Applies NetCordon-style 3-state per-app firewall policy:
      * - [com.aritrashield.app.data.model.AppFirewallMode.ALLOW]: Full foreground + background access.
      * - [com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW]: Foreground only (background blocked).

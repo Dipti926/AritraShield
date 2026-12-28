@@ -221,6 +221,22 @@ class DnsFilterEngine(
     }
 
     /**
+     * Returns all active blocked domains (blocklists + user blacklist) as newline-separated text
+     * for loading into the native Go `dnsblock` filter inside the VPN tunnel.
+     */
+    fun exportBlockedDomainsText(): String {
+        val merged = HashSet<String>(blockedDomains.size + userBlacklist.size)
+        merged.addAll(blockedDomains)
+        merged.addAll(userBlacklist)
+        return merged.joinToString("\n")
+    }
+
+    /**
+     * Returns user-whitelisted domains as newline-separated text for the native Go `dnsblock` filter.
+     */
+    fun exportWhitelistText(): String = userWhitelist.joinToString("\n")
+
+    /**
      * Checks whether [rawDomain] should be blocked in O(1) time.
      * Returns matched list reason, or null if allowed.
      */

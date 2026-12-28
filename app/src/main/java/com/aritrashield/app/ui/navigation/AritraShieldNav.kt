@@ -3,8 +3,8 @@ package com.aritrashield.app.ui.navigation
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -46,7 +46,7 @@ enum class AritraShieldDestination(
     DASHBOARD("dashboard", "Home", Icons.Rounded.Home),
     FIREWALL("firewall", "Firewall", Icons.Rounded.Shield),
     BOOSTER("booster", "Booster", Icons.Rounded.Speed),
-    ADBLOCK("adblock", "Settings", Icons.Rounded.Settings)
+    ADBLOCK("adblock", "AdBlock", Icons.Rounded.Block)
 }
 
 @Composable
@@ -78,6 +78,9 @@ fun AritraShieldRoot(
     val blocklists by adBlockViewModel.blocklists.collectAsStateWithLifecycle()
     val themeMode by adBlockViewModel.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by adBlockViewModel.dynamicColor.collectAsStateWithLifecycle()
+    val privateDnsEnabled by adBlockViewModel.privateDnsEnabled.collectAsStateWithLifecycle()
+    val privateDnsHost by adBlockViewModel.privateDnsHost.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(feedbackMessage) {
         feedbackMessage?.let { msg ->
@@ -190,7 +193,25 @@ fun AritraShieldRoot(
                     onDeleteBlocklist = adBlockViewModel::deleteBlocklist,
                     onSelectThemeMode = adBlockViewModel::setThemeMode,
                     onToggleDynamicColor = adBlockViewModel::setDynamicColor,
-                    onRecheckShizuku = firewallViewModel::handleShizukuAction
+                    onRecheckShizuku = firewallViewModel::handleShizukuAction,
+                    privateDnsEnabled = privateDnsEnabled,
+                    privateDnsHost = privateDnsHost,
+                    onApplyPrivateDns = { enabled, host ->
+                        scope.launch {
+                            val app = context.applicationContext as com.aritrashield.app.AritraShieldApp
+                            val (ok, msg) = app.shizukuFirewallManager.setPrivateDnsAdBlock(enabled, host)
+                            if (ok) {
+                                adBlockViewModel.setPrivateDnsConfig(enabled, host)
+                            }
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                    },
+                    onSyncBlocklists = {
+                        adBlockViewModel.syncBlocklists()
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Syncing remote blocklists…")
+                        }
+                    }
                 )
             }
         }

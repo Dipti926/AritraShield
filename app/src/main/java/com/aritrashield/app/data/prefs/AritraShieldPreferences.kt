@@ -26,6 +26,8 @@ class AritraShieldPreferences(private val context: Context) {
         val ENGINE_AUTO_START = booleanPreferencesKey("engine_auto_start")
         val DNS_WHITELIST = stringSetPreferencesKey("dns_whitelist")
         val DNS_BLACKLIST = stringSetPreferencesKey("dns_blacklist")
+        val PRIVATE_DNS_ENABLED = booleanPreferencesKey("private_dns_enabled")
+        val PRIVATE_DNS_HOST = stringPreferencesKey("private_dns_host")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -62,6 +64,14 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.DNS_BLACKLIST] ?: emptySet()
     }
 
+    val privateDnsEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.PRIVATE_DNS_ENABLED] ?: false
+    }
+
+    val privateDnsHost: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.PRIVATE_DNS_HOST] ?: "dns.adguard-dns.com"
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -84,6 +94,13 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setEngineAutoStart(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ENGINE_AUTO_START] = enabled }
+    }
+
+    suspend fun setPrivateDnsConfig(enabled: Boolean, host: String) {
+        context.dataStore.edit {
+            it[Keys.PRIVATE_DNS_ENABLED] = enabled
+            it[Keys.PRIVATE_DNS_HOST] = host.trim().lowercase().ifBlank { "dns.adguard-dns.com" }
+        }
     }
 
     suspend fun setDnsDomainOverride(domain: String, blocked: Boolean) {

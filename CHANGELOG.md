@@ -2,6 +2,34 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.4.0] — 2026-12-28
+
+### Improved (Instant Speed & Latency-Aware Allocation)
+- **Instant faster-network allocation (`Smart Balance`):** Added `aggressiveSpeed` mode inside the Go scheduler (`golib/internal/engine/sched.go`):
+  - **Live RTT measurement** inside `probe.go` (6 s interval when up, 2 s when down, 1.5 s timeout) with fast EWMA tracking.
+  - **Faster weight adaptation:** lowered growth `τ` from `2.0 s` → **`0.8 s`** and decay `τ` from `30 s` → **`8.0 s`**.
+  - **Dynamic weight floor lowered from `0.5` → `0.12`:** when one link is dramatically faster (e.g., 410 Mbps 5G+ vs slower Wi-Fi), it now immediately carries **~85–89%** of traffic instead of being capped at 66%, while keeping ~11% probe traffic on the second link so it recovers instantly if it speeds up.
+  - **RTT-biased startup weights & tie-breaking:** even before the first big download finishes, new connections immediately prefer the lower-latency link.
+  - **Faster failover:** tightened `ConnectTimeout` (`8 s` → `4 s`) and `FailCooldown` (`15 s` → `10 s`).
+- **Live RTT display:** Each network card in the **Booster** tab now shows real measured ping (`UP · XX ms`) alongside live Mbps and **auto traffic weight %**.
+
+### Added (Hybrid System-Wide AdBlocking: VPN + Shizuku)
+- **Native In-Tunnel Go DNS AdBlocker (`golib/internal/dnsblock/`):**
+  - Race-free, lock-free atomic domain lookup inside gVisor's UDP:53 path with zero slowdown and zero interference with TCP:853 (DoT / Private DNS), HTTPS, or QUIC.
+  - Synthesizes instant `0.0.0.0` (`A`) / `::` (`AAAA`) responses in-process for blocked ad/tracker domains, supports suffix matching + user Whitelist/Blacklist overrides, and streams logs back to Room in batches (~1.5 s).
+  - Unit-tested under Go's race detector (`go test -race ./...`).
+- **Shizuku System-Wide Private DNS Control:**
+  - New **Shizuku System Private DNS** card inside the **AdBlock** tab lets you apply encrypted DoT adblocking (default `dns.adguard-dns.com`, or custom hostname like NextDNS) globally via Shizuku (`settings put global private_dns_mode hostname`), protecting bypassed apps and non-VPN periods as well.
+  - One-tap **Sync Lists** button pulls remote hosts/filter lists (StevenBlack, AdGuard DNS, EasyList, custom) and hot-loads them directly into the native Go engine.
+- Restored the 4th bottom navigation tab label to **AdBlock**.
+
+### Kept & Verified
+- Dual-lane bonding verified on Fast.com (`410 Mbps` down / `120 Mbps` up) and Ookla Speedtest.
+- 3-state **NetCordon-style Shizuku Firewall** (**Allow** / **Soft Allow** / **Block**).
+- Persistent signing keystore (`SHA-256: AD:93:6F:F6:DC:D8:09:28:CF:5B:38:DF:F7:DC:DE:61:D8:24:7D:E2:7F:19:9D:26:68:77:BD:5F:C6:2D:8F:1D`) — installs directly over `v2.1.1` / `v2.2.0` / `v2.3.0` (both debug and release).
+
+> **Note on Google's embedded Speed Test card:** Google Search's widget (`M-Lab`) uses a single-stream session that can fail when traffic splits across two different public IPs/families. Use **Failover** mode if you specifically want to run Google's embedded test; Fast.com and Ookla Speedtest Multi accurately measure bonded speeds.
+
 ## [v2.3.0] — 2026-12-28
 
 ### Fixed (Complete Bonding Engine Upgrade)

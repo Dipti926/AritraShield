@@ -252,23 +252,27 @@ class DualLaneNetworkManager(context: Context) {
             // Happy Eyeballs switches instantly to IPv4 and BOTH Wi-Fi + Mobile Data carry traffic.
             netmerge.Netmerge.setIPv6Mode("auto")
             if (!state.enabled) {
+                netmerge.Netmerge.setAggressiveSpeed(false)
                 netmerge.Netmerge.setAutoWeights(false)
                 netmerge.Netmerge.setPrimaryOnly(NAME_WIFI)
                 return@runCatching
             }
             when (state.mode) {
                 DualLaneMode.SMART_BALANCE -> {
-                    // Automatically measures live speed of each link and assigns weightage dynamically.
+                    // Instant speed + RTT weighted allocation (sends most traffic to the fastest link).
                     netmerge.Netmerge.setPrimaryOnly("")
+                    netmerge.Netmerge.setAggressiveSpeed(true)
                     netmerge.Netmerge.setAutoWeights(true)
                 }
                 DualLaneMode.SPEED_BOOST -> {
                     // Evenly splits parallel streams across all healthy lanes for peak aggregate speed.
                     netmerge.Netmerge.setPrimaryOnly("")
+                    netmerge.Netmerge.setAggressiveSpeed(false)
                     netmerge.Netmerge.setAutoWeights(false)
                 }
                 DualLaneMode.FAILOVER -> {
                     // Keeps both links probed/warm; pins to Wi-Fi while healthy, instant failover on drop.
+                    netmerge.Netmerge.setAggressiveSpeed(false)
                     netmerge.Netmerge.setAutoWeights(true)
                     netmerge.Netmerge.setPrimaryOnly(NAME_WIFI)
                 }
@@ -358,12 +362,15 @@ class DualLaneNetworkManager(context: Context) {
             weightPercent = cellWeightPct
         )
 
+        val bestRtt = listOf(wifiStats.rttMs, cellStats.rttMs).filter { it > 0 }.minOrNull()
+            ?: estimateLatencyMs(wifiStats.probeStatus, cellStats.probeStatus)
+
         _speedMetrics.value = SpeedMetrics(
             combinedMbps = round1(wifiDownMbps + cellDownMbps),
             wifiMbps = round1(wifiDownMbps),
             cellularMbps = round1(cellDownMbps),
             uploadMbps = round1(wifiUpMbps + cellUpMbps),
-            latencyMs = estimateLatencyMs(wifiStats.probeStatus, cellStats.probeStatus)
+            latencyMs = bestRtt
         )
 
         _dualLaneStats.update {
@@ -389,7 +396,8 @@ class DualLaneNetworkManager(context: Context) {
                 activeConnections = 0,
                 liveMbps = 0.0,
                 weightPercent = 0,
-                probeStatus = "offline"
+                probeStatus = "offline",
+                rttMs = 0
             )
         }
 
@@ -405,6 +413,7 @@ class DualLaneNetworkManager(context: Context) {
         val bytesIn = engineObj?.optLong("bytesIn", 0L) ?: 0L
         val bytesOut = engineObj?.optLong("bytesOut", 0L) ?: 0L
         val active = engineObj?.optInt("active", 0) ?: 0
+        val rttMs = engineObj?.optInt("rttMs", 0) ?: 0
 
         return NetworkInterfaceStats(
             name = displayName,
@@ -416,7 +425,8 @@ class DualLaneNetworkManager(context: Context) {
             activeConnections = active,
             liveMbps = liveMbps,
             weightPercent = weightPercent,
-            probeStatus = probeStatus
+            probeStatus = probeStatus,
+            rttMs = rttMs
         )
     }
 

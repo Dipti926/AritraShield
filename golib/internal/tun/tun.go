@@ -21,6 +21,7 @@ import (
 	"github.com/xjasonlyu/tun2socks/v2/proxy/reject"
 	"github.com/xjasonlyu/tun2socks/v2/tunnel"
 
+	"netmerge-android/internal/dnsblock"
 	"netmerge-android/internal/engine"
 	"netmerge-android/internal/nics"
 )
@@ -82,7 +83,15 @@ func (p tunProxy) DialUDP(m *M.Metadata) (net.PacketConn, error) {
 	if m.DstPort == 443 {
 		return p.b.ListenUDPFlow(context.Background(), f, group(17, m, d.String()), d.String())
 	}
-	return p.b.ListenUDP(context.Background(), f)
+	pc, err := p.b.ListenUDP(context.Background(), f)
+	if err != nil {
+		return nil, err
+	}
+	// Intercept plain DNS (UDP:53) natively in Go when AdBlock is enabled; DoT (:853) passes through untouched.
+	if m.DstPort == 53 && dnsblock.Global.Enabled() {
+		return dnsblock.WrapPacketConn(pc, dnsblock.Global), nil
+	}
+	return pc, nil
 }
 
 // Tun owns the stack built on the VPN's file descriptor.

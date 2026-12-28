@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"netmerge-android/internal/dnsblock"
 	"netmerge-android/internal/engine"
 	"netmerge-android/internal/nics"
 	"netmerge-android/internal/tun"
@@ -127,6 +128,41 @@ func SetPrimaryOnly(name string) {
 	sched.SetPrimaryOnly(name)
 }
 
+// SetAggressiveSpeed enables fast-reacting speed + RTT weighted allocation.
+func SetAggressiveSpeed(on bool) {
+	sched.SetAggressiveSpeed(on)
+}
+
+// SetAdBlockEnabled toggles native in-tunnel UDP:53 DNS ad/tracker blocking.
+func SetAdBlockEnabled(on bool) {
+	dnsblock.Global.SetEnabled(on)
+}
+
+// SetBlocklistDomains loads newline-separated normalized domains into the Go DNS filter.
+func SetBlocklistDomains(newlineSeparated string) int {
+	return dnsblock.Global.SetDomains(newlineSeparated)
+}
+
+// SetWhitelistDomains loads newline-separated user whitelist domains into the Go DNS filter.
+func SetWhitelistDomains(newlineSeparated string) {
+	dnsblock.Global.SetWhitelist(newlineSeparated)
+}
+
+// GetBlockedCount returns total DNS queries blocked by the Go DNS filter in this session.
+func GetBlockedCount() int64 {
+	return dnsblock.Global.BlockedCount()
+}
+
+// GetAllowedCount returns total DNS queries allowed by the Go DNS filter in this session.
+func GetAllowedCount() int64 {
+	return dnsblock.Global.AllowedCount()
+}
+
+// DrainDnsLogs returns recent DNS query events as JSON and clears the Go buffer.
+func DrainDnsLogs() string {
+	return dnsblock.Global.DrainLogsJSON()
+}
+
 // OwnerResolver tells which app owns a TCP connection. The Kotlin side implements it with
 // ConnectivityManager.getConnectionOwnerUid. A negative answer means unknown.
 type OwnerResolver interface {
@@ -237,6 +273,7 @@ type stat struct {
 	Present  bool    `json:"present"`
 	// The speed limit in Mbit/s, 0 = none.
 	LimitMbps float64 `json:"limitMbps"`
+	RttMs     int64   `json:"rttMs"`
 }
 
 // Stats returns a JSON array with one entry per network: probe state, flows and throughput.
@@ -248,7 +285,7 @@ func Stats() string {
 			Name: s.Name, State: s.State, State6: s.State6,
 			Active: s.Active, Total: s.Total, Failed: s.Failed,
 			BytesIn: s.BytesIn, BytesOut: s.BytesOut, RateIn: s.RateIn, RateOut: s.RateOut,
-			Weight: s.Weight, Present: s.Present, LimitMbps: s.LimitMbps,
+			Weight: s.Weight, Present: s.Present, LimitMbps: s.LimitMbps, RttMs: s.RttMs,
 		})
 	}
 	b, _ := json.Marshal(out)

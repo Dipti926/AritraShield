@@ -14,15 +14,15 @@ var probeTargets = [2][]string{
 }
 
 const (
-	probeTimeout   = 2 * time.Second
-	probeEveryUp   = 15 * time.Second
-	probeEveryDown = 4 * time.Second
+	probeTimeout   = 1500 * time.Millisecond
+	probeEveryUp   = 6 * time.Second
+	probeEveryDown = 2 * time.Second
 )
 
-func probe(sl *Slot, f Family) bool {
+func probe(sl *Slot, f Family) (bool, int64) {
 	ip := sl.ip(f)
 	if ip == nil {
-		return false
+		return false, 0
 	}
 	network := "tcp4"
 	if f == Fam6 {
@@ -30,12 +30,17 @@ func probe(sl *Slot, f Family) bool {
 	}
 	for _, t := range probeTargets[f] {
 		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: ip}, Control: nics.ForceEgress(sl.Index, f == Fam6), Timeout: probeTimeout}
+		start := time.Now()
 		if c, err := d.Dial(network, t); err == nil {
+			rtt := time.Since(start).Milliseconds()
+			if rtt < 1 {
+				rtt = 1
+			}
 			c.Close()
-			return true
+			return true, rtt
 		}
 	}
-	return false
+	return false, 0
 }
 
 type probeJob struct {
@@ -43,10 +48,8 @@ type probeJob struct {
 	f  Family
 }
 
-// RunProbes checks every adapter's internet access per address family: new ones immediately,
-// healthy ones occasionally, dead ones more often so they rejoin quickly. A tether with no data
-// or a captive-portal Wi-Fi therefore never receives flows, and a recovered link is used again
-// within seconds. Runs until stop is closed (nil = forever).
+// RunProbes checks every adapter's internet access and live latency per address family: new ones
+// immediately, healthy ones every 6 s, dead ones every 2 s so they rejoin quickly.
 func (s *Scheduler) RunProbes(stop <-chan struct{}) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -59,7 +62,8 @@ func (s *Scheduler) RunProbes(stop <-chan struct{}) {
 		for _, j := range s.probeDue() {
 			go func() {
 				defer j.sl.probing[j.f].Store(false)
-				s.SetState(j.sl, j.f, probe(j.sl, j.f))
+				up, rtt := probe(j.sl, j.f)
+				s.SetStateWithRtt(j.sl, j.f, up, rtt)
 			}()
 		}
 	}

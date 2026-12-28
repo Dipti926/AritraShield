@@ -85,12 +85,17 @@ fun AdBlockSettingsScreen(
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onRecheckShizuku: () -> Unit,
+    privateDnsEnabled: Boolean = false,
+    privateDnsHost: String = "dns.adguard-dns.com",
+    onApplyPrivateDns: (Boolean, String) -> Unit = { _, _ -> },
+    onSyncBlocklists: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
     var newListName by remember { mutableStateOf("") }
     var newListUrl by remember { mutableStateOf("") }
+    var dnsHostDraft by remember(privateDnsHost) { mutableStateOf(privateDnsHost) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -104,7 +109,7 @@ fun AdBlockSettingsScreen(
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold)
                 )
                 Text(
-                    text = "DNS filtering, blocklists, theme & Shizuku diagnostics",
+                    text = "Native VPN DNS + Shizuku Private DNS system-wide blocking",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -162,11 +167,11 @@ fun AdBlockSettingsScreen(
                         }
                         Column {
                             Text(
-                                text = "DNS Ad & Tracker Blocker",
+                                text = "VPN DNS Ad & Tracker Blocker",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                text = "${NumberFormat.getNumberInstance(Locale.US).format(adBlockStats.activeDomainsCount)} active domains",
+                                text = "${NumberFormat.getNumberInstance(Locale.US).format(adBlockStats.activeDomainsCount)} active domains · native Go filter",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -176,6 +181,75 @@ fun AdBlockSettingsScreen(
                         checked = adBlockStats.enabled,
                         onCheckedChange = onToggleAdBlock
                     )
+                }
+            }
+        }
+
+        // System-Wide Private DNS via Shizuku Card
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Dns,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = "Shizuku System Private DNS",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "Protects bypassed apps & when VPN is off",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = privateDnsEnabled,
+                            onCheckedChange = { enabled -> onApplyPrivateDns(enabled, dnsHostDraft) }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = dnsHostDraft,
+                        onValueChange = { dnsHostDraft = it },
+                        label = { Text("DoT Hostname (e.g. dns.adguard-dns.com)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onApplyPrivateDns(true, dnsHostDraft) },
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Apply via Shizuku")
+                        }
+                        TextButton(onClick = onSyncBlocklists) {
+                            Text("Sync Lists")
+                        }
+                    }
                 }
             }
         }

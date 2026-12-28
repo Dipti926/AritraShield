@@ -73,11 +73,48 @@ class UnifiedNetworkEngineRepository(
             dnsFilterEngine.setEnabled(adBlockEnabled)
             dnsFilterEngine.loadUserOverrides(whitelist, blacklist)
             dnsFilterEngine.loadCachedBlocklists()
+            pushAdBlockRulesToGo(adBlockEnabled)
         }
 
         scope.launch {
             database.dnsLogDao().observeRecentLogs(120).collect { logs ->
                 _dnsLogs.value = logs
+            }
+        }
+
+        // Drain native Go in-tunnel DNS logs into Room in batches (~1.5s interval)
+        scope.launch {
+            var tick = 0
+            while (true) {
+                kotlinx.coroutines.delay(1500)
+                val raw = runCatching { netmerge.Netmerge.drainDnsLogs() }.getOrNull()
+                if (!raw.isNullOrBlank() && raw != "[]") {
+                    runCatching {
+                        val arr = org.json.JSONArray(raw)
+                        val entities = ArrayList<DnsLogEntity>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            val o = arr.getJSONObject(i)
+                            val blocked = o.optBoolean("blocked", false)
+                            entities.add(
+                                DnsLogEntity(
+                                    domain = o.optString("domain"),
+                                    packageName = "system.dns",
+                                    appName = "DNS Shield",
+                                    queryType = o.optString("queryType", "A"),
+                                    isBlocked = blocked,
+                                    matchedList = if (blocked) "VPN Filter" else null,
+                                    timestamp = o.optLong("timestamp", System.currentTimeMillis())
+                                )
+                            )
+                        }
+                        if (entities.isNotEmpty()) {
+                            database.dnsLogDao().insertLogs(entities)
+                            if (++tick % 20 == 0) {
+                                database.dnsLogDao().trimOldLogs(2000)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -89,16 +126,25 @@ class UnifiedNetworkEngineRepository(
                 database.blocklistDao().observeActiveDomainCount(),
                 dnsFilterEngine.activeDomainCount
             ) { enabled, blocked, allowed, dbDomains, memoryDomains ->
-                dnsFilterEngine.setEnabled(false)
+                dnsFilterEngine.setEnabled(enabled)
+                runCatching { netmerge.Netmerge.setAdBlockEnabled(enabled) }
                 AdBlockStats(
-                    enabled = false,
-                    blockedToday = 0L,
-                    allowedToday = 0L,
-                    activeDomainsCount = 0L
+                    enabled = enabled,
+                    blockedToday = maxOf(blocked, runCatching { netmerge.Netmerge.getBlockedCount() }.getOrDefault(0L)),
+                    allowedToday = maxOf(allowed, runCatching { netmerge.Netmerge.getAllowedCount() }.getOrDefault(0L)),
+                    activeDomainsCount = maxOf(dbDomains, memoryDomains)
                 )
             }.collect { stats ->
                 _adBlockStats.value = stats
             }
+        }
+    }
+
+    private fun pushAdBlockRulesToGo(enabled: Boolean = _adBlockStats.value.enabled) {
+        runCatching {
+            netmerge.Netmerge.setWhitelistDomains(dnsFilterEngine.exportWhitelistText())
+            netmerge.Netmerge.setBlocklistDomains(dnsFilterEngine.exportBlockedDomainsText())
+            netmerge.Netmerge.setAdBlockEnabled(enabled)
         }
     }
 
@@ -204,11 +250,14 @@ class UnifiedNetworkEngineRepository(
     override suspend fun setAdBlockEnabled(enabled: Boolean) {
         preferences.setAdBlockEnabled(enabled)
         dnsFilterEngine.setEnabled(enabled)
+        runCatching { netmerge.Netmerge.setAdBlockEnabled(enabled) }
+        if (enabled) pushAdBlockRulesToGo(true)
     }
 
     override suspend fun setDomainBlocked(domain: String, blocked: Boolean) {
         dnsFilterEngine.setDomainOverride(domain, blocked)
         preferences.setDnsDomainOverride(domain, blocked)
+        pushAdBlockRulesToGo()
         val reason = if (blocked) "Custom Blacklist" else "User Whitelist"
         database.dnsLogDao().updateDomainStatus(domain, blocked, reason)
     }
@@ -218,7 +267,9 @@ class UnifiedNetworkEngineRepository(
     }
 
     suspend fun syncBlocklists(): Int {
-        return dnsFilterEngine.syncRemoteBlocklists()
+        val count = dnsFilterEngine.syncRemoteBlocklists()
+        pushAdBlockRulesToGo()
+        return count
     }
 
     private suspend fun seedDefaultBlocklistsIfEmpty() {
