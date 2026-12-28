@@ -59,7 +59,8 @@ class DualVpnService : VpnService() {
 
         private const val TUN_IPV4 = "10.0.0.2"
         private const val TUN_IPV6 = "fd00::2"
-        private const val TUN_MTU = 1500
+        // 1400 avoids packet fragmentation & MTU black holes across cellular 464XLAT/CLAT and PPPoE Wi-Fi.
+        private const val TUN_MTU = 1400
 
         private const val CHANNEL_ID = "dual_network_lb_channel"
         private const val NOTIFICATION_ID = 3042
@@ -212,6 +213,7 @@ class DualVpnService : VpnService() {
         }
 
         networkManager.setServiceRunning(running = false, starting = true)
+        networkManager.socketProtector = { sock -> runCatching { protect(sock) }.getOrDefault(false) }
         networkManager.onUnderlyingNetworksChanged = { networks ->
             runCatching { setUnderlyingNetworks(networks) }
         }
@@ -233,6 +235,7 @@ class DualVpnService : VpnService() {
                 .setConfigureIntent(buildLaunchPendingIntent())
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to configure VPN Builder", t)
+            networkManager.socketProtector = null
             networkManager.stop()
             networkManager.setServiceRunning(running = false, error = t.message)
             _activeState.value = networkManager.state.value
@@ -265,6 +268,7 @@ class DualVpnService : VpnService() {
             builder.establish()
         } catch (t: Throwable) {
             Log.e(TAG, "builder.establish() failed", t)
+            networkManager.socketProtector = null
             networkManager.stop()
             networkManager.setServiceRunning(running = false, error = t.message)
             _activeState.value = networkManager.state.value
@@ -273,6 +277,7 @@ class DualVpnService : VpnService() {
         }
 
         if (pfd == null) {
+            networkManager.socketProtector = null
             networkManager.stop()
             networkManager.setServiceRunning(
                 running = false,
@@ -307,6 +312,7 @@ class DualVpnService : VpnService() {
         notificationJob?.cancel()
         notificationJob = null
 
+        networkManager.socketProtector = null
         networkManager.onUnderlyingNetworksChanged = null
         packetForwarder?.stop()
         packetForwarder = null

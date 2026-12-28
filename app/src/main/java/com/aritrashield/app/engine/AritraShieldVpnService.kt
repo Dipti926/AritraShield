@@ -393,7 +393,7 @@ class AritraShieldVpnService : VpnService() {
 
         blockQuicJob?.cancel()
         blockQuicJob = serviceScope.launch {
-            runCatching {
+            try {
                 app.dnsFilterEngine.loadCachedBlocklists()
                 netmerge.Netmerge.setWhitelistDomains(app.dnsFilterEngine.exportWhitelistText())
                 netmerge.Netmerge.setBlocklistDomains(app.dnsFilterEngine.exportBlockedDomainsText())
@@ -401,8 +401,10 @@ class AritraShieldVpnService : VpnService() {
                 app.preferences.blockQuic.collect { block ->
                     netmerge.Netmerge.setBlockQUIC(block)
                 }
-            }.onFailure {
-                AppCrashLogger.recordException(TAG, "AdBlock/QUIC sync failed (VPN continues running)", it)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                AppCrashLogger.recordException(TAG, "AdBlock/QUIC sync failed (VPN continues running)", t)
             }
         }
         Log.i(TAG, "AritraShield Dual-Lane Engine started (MTU=$MTU) with ${tracked.size} network(s), ${bypassed.size} bypassed app(s)")

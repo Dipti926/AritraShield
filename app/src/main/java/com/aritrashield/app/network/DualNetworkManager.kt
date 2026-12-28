@@ -70,6 +70,10 @@ class DualNetworkManager(
     @Volatile
     private var cellularValidated: Boolean = false
     @Volatile
+    private var wifiHasIpv6: Boolean = false
+    @Volatile
+    private var cellularHasIpv6: Boolean = false
+    @Volatile
     private var wifiSignalDbm: Int? = null
     @Volatile
     private var cellularSignalDbm: Int? = null
@@ -103,6 +107,10 @@ class DualNetworkManager(
 
     @Volatile
     var onUnderlyingNetworksChanged: ((Array<Network>?) -> Unit)? = null
+
+    /** Optional hook set by [DualVpnService] so probe sockets also call `VpnService.protect()`. */
+    @Volatile
+    var socketProtector: ((Socket) -> Boolean)? = null
 
     /**
      * Starts simultaneous network acquisition for Wi-Fi and Cellular, telemetry sampling,
@@ -150,6 +158,8 @@ class DualNetworkManager(
         cellularNetwork = null
         wifiValidated = false
         cellularValidated = false
+        wifiHasIpv6 = false
+        cellularHasIpv6 = false
         wifiSignalDbm = null
         cellularSignalDbm = null
         wifiActiveFlows.set(0)
@@ -190,6 +200,36 @@ class DualNetworkManager(
     fun isLinkUsable(type: LinkType): Boolean = when (type) {
         LinkType.WIFI -> wifiNetwork != null && (wifiValidated || cellularNetwork == null)
         LinkType.CELLULAR -> cellularNetwork != null && (cellularValidated || wifiNetwork == null)
+    }
+
+    /**
+     * Matches `net-merge`'s Happy Eyeballs strategy: allow IPv6 only when every usable link
+     * has global IPv6 connectivity. Otherwise reject IPv6 at SYN / ICMPv6 Port Unreachable so
+     * browsers and YouTube move immediately to IPv4 across BOTH Wi-Fi and Mobile Data.
+     */
+    fun isIpv6Allowed(): Boolean {
+        val wifiReady = isLinkUsable(LinkType.WIFI)
+        val cellReady = isLinkUsable(LinkType.CELLULAR)
+        if (!wifiReady && !cellReady) return false
+        if (wifiReady && !wifiHasIpv6) return false
+        if (cellReady && !cellularHasIpv6) return false
+        return true
+    }
+
+    fun getAlternateNetwork(excluding: LinkType): Pair<LinkType, Network>? {
+        val alt = if (excluding == LinkType.WIFI) LinkType.CELLULAR else LinkType.WIFI
+        if (!isLinkUsable(alt)) return null
+        val net = getNetwork(alt) ?: return null
+        return alt to net
+    }
+
+    fun recordPassiveRtt(type: LinkType, rttMs: Int) {
+        if (rttMs <= 0) return
+        val clamped = rttMs.coerceIn(1, 10_000)
+        when (type) {
+            LinkType.WIFI -> wifiLatencyMs.set(clamped)
+            LinkType.CELLULAR -> cellLatencyMs.set(clamped)
+        }
     }
 
     fun getUnderlyingNetworks(): Array<Network>? {
@@ -451,6 +491,8 @@ class DualNetworkManager(
         val socket = Socket()
         val startNs = System.nanoTime()
         try {
+            // Protect probe socket before binding so probes never loop into the TUN interface.
+            socketProtector?.invoke(socket)
             network.bindSocket(socket)
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(PROBE_HOST, PROBE_PORT), PROBE_CONNECT_TIMEOUT_MS)
@@ -466,6 +508,17 @@ class DualNetworkManager(
             }
         } finally {
             runCatching { socket.close() }
+        }
+    }
+
+    private fun hasGlobalIpv6(lp: android.net.LinkProperties?): Boolean {
+        if (lp == null) return false
+        return lp.linkAddresses.any { la ->
+            val addr = la.address
+            addr is java.net.Inet6Address &&
+                !addr.isLinkLocalAddress &&
+                !addr.isLoopbackAddress &&
+                (addr.address[0].toInt() and 0xfe) != 0xfc
         }
     }
 

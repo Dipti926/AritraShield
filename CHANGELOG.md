@@ -2,6 +2,26 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.8.1] — 2026-12-28
+
+### Fixed (Dual-Network Stall ~137 B/s, Webpages & YouTube)
+- **Eliminated TCP uplink sequence race (`TunPacketForwarder.kt`):**
+  - Previously, `clientNextExpectedSeq` was incremented asynchronously inside `scope.launch`, causing back-to-back client packets (TLS ClientHello, HTTP/2 frames) to fail the sequence check, get dropped, and trigger endless retransmissions (~108 KB overhead, ~137 B/s throughput).
+  - Now advances `clientNextExpectedSeq` synchronously under lock using RFC 793 wrap-safe 32-bit comparison (`IpPacketParser.seqDiff`) and drains payloads strictly in order through a per-session queue with proper half-close (`FIN`) ordering.
+- **Removed `Dispatchers.IO` 64-thread starvation:**
+  - Replaced blocking `Dispatchers.IO` loops per TCP/UDP socket with a dedicated daemon `CachedThreadPool` and single scheduled idle reaper so concurrent browser/YouTube connections never starve threads.
+- **Added `net-merge`-style MTU clamping, Happy Eyeballs IPv6 & ICMP QUIC fallback (`IpPacketParser.kt`, `DualVpnService.kt`, `DualNetworkManager.kt`):**
+  - Lowered `DualVpnService` TUN MTU from `1500` → `1400` and encoded TCP **MSS clamping options** (`1360` IPv4 / `1340` IPv6) on every `SYN-ACK`.
+  - Tracked global IPv6 capability per link (`LinkProperties`) and rejected IPv6 `SYN` with instant `RST` (and IPv6 UDP with ICMPv6 Port Unreachable) when not every usable link supports IPv6, keeping browsers and YouTube on IPv4 across both Wi-Fi and Mobile Data.
+  - Added `buildIcmpPortUnreachable` (ICMPv4 type 3 code 3 / ICMPv6 type 1 code 4) for rejected UDP:443 (QUIC) and unavailable links so apps fall back immediately to TCP/HTTP2 without hanging on timeouts.
+- **Improved DNS resilience & probe loop protection:**
+  - Shortened UDP:53 NAT idle timeout to `10 s` and added automatic DNS failover to the alternate healthy link (`protect()` + `bindSocket()`) on send failure.
+  - Wired `DualNetworkManager.socketProtector` from `DualVpnService` so periodic RTT probes also call `VpnService.protect(socket)` before `bindSocket()` and `connect()`.
+  - Recorded passive TCP handshake RTT directly from user traffic (`recordPassiveRtt`) and enabled `keepAlive`, `tcpNoDelay`, and 256 KB socket buffers.
+- **Fixed `JobCancellationException` logging in `AritraShieldVpnService.kt`:**
+  - Replaced `runCatching` around `blockQuicJob` with `try/catch` that rethrows `kotlinx.coroutines.CancellationException` cleanly on VPN stop.
+- **Regression Tests:** Added tests in `IpPacketParserTest.kt` for TCP MSS option encoding, ICMPv4/ICMPv6 Port Unreachable checksums/headers, and 32-bit `seqDiff` wraparound.
+
 ## [v2.8.0] — 2026-12-28
 
 ### Added (Native Kotlin Dual-Network Load Balancer)

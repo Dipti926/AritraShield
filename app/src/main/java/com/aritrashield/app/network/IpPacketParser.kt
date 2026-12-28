@@ -304,7 +304,8 @@ object IpPacketParser {
 
     /**
      * Builds a complete IPv4 or IPv6 TCP packet (SYN-ACK, ACK, PSH+ACK, FIN+ACK, RST)
-     * ready to write into the TUN fd.
+     * ready to write into the TUN fd. Optionally encodes a 4-byte TCP MSS option
+     * (used on SYN-ACK to prevent fragmentation across 464XLAT/CLAT and PPPoE links).
      */
     fun buildTcpPacket(
         ipVersion: Int,
@@ -318,10 +319,13 @@ object IpPacketParser {
         windowSize: Int = 65535,
         payload: ByteArray = EMPTY_BYTES,
         payloadOffset: Int = 0,
-        payloadLength: Int = payload.size - payloadOffset
+        payloadLength: Int = payload.size - payloadOffset,
+        mss: Int? = null
     ): ByteArray {
         val ipHeaderLen = if (ipVersion == 6) IPV6_HEADER_LEN else IPV4_HEADER_MIN_LEN
-        val tcpLen = TCP_HEADER_MIN_LEN + payloadLength
+        val optionsLen = if (mss != null) 4 else 0
+        val tcpHeaderLen = TCP_HEADER_MIN_LEN + optionsLen
+        val tcpLen = tcpHeaderLen + payloadLength
         val totalLen = ipHeaderLen + tcpLen
         val packet = ByteArray(totalLen)
 
@@ -335,14 +339,20 @@ object IpPacketParser {
         writeU16(packet, ipHeaderLen + 2, dstPort)
         writeU32(packet, ipHeaderLen + 4, seqNum)
         writeU32(packet, ipHeaderLen + 8, ackNum)
-        packet[ipHeaderLen + 12] = 0x50.toByte() // 5 * 4 = 20-byte header
+        packet[ipHeaderLen + 12] = ((tcpHeaderLen / 4) shl 4).toByte()
         packet[ipHeaderLen + 13] = (flags and 0xFF).toByte()
         writeU16(packet, ipHeaderLen + 14, windowSize.coerceIn(0, 65535))
         writeU16(packet, ipHeaderLen + 16, 0) // checksum placeholder
         writeU16(packet, ipHeaderLen + 18, 0) // urgent pointer
 
+        if (mss != null) {
+            packet[ipHeaderLen + 20] = 2 // Kind: MSS
+            packet[ipHeaderLen + 21] = 4 // Length: 4 bytes
+            writeU16(packet, ipHeaderLen + 22, mss.coerceIn(536, 1460))
+        }
+
         if (payloadLength > 0) {
-            System.arraycopy(payload, payloadOffset, packet, ipHeaderLen + TCP_HEADER_MIN_LEN, payloadLength)
+            System.arraycopy(payload, payloadOffset, packet, ipHeaderLen + tcpHeaderLen, payloadLength)
         }
 
         val csum = computeTransportChecksum(
@@ -357,6 +367,64 @@ object IpPacketParser {
         writeU16(packet, ipHeaderLen + 16, csum)
         return packet
     }
+
+    /**
+     * Builds an ICMPv4 Destination Unreachable / Port Unreachable (type 3, code 3) or
+     * ICMPv6 Port Unreachable (type 1, code 4) packet in response to a rejected UDP packet
+     * so browsers and YouTube fall back immediately from QUIC (UDP:443) or IPv6 to TCP/IPv4.
+     */
+    fun buildIcmpPortUnreachable(
+        originalPacket: ByteArray,
+        originalLength: Int,
+        ipVersion: Int,
+        srcIp: ByteArray,
+        dstIp: ByteArray
+    ): ByteArray {
+        return if (ipVersion == 6) {
+            val quoteLen = originalLength.coerceAtMost(1200)
+            val icmpLen = 8 + quoteLen
+            val totalLen = IPV6_HEADER_LEN + icmpLen
+            val packet = ByteArray(totalLen)
+            writeIpv6Header(packet, icmpLen, PROTO_ICMPV6, srcIp, dstIp)
+            packet[IPV6_HEADER_LEN] = 1 // Type: Destination Unreachable
+            packet[IPV6_HEADER_LEN + 1] = 4 // Code: Port Unreachable
+            writeU16(packet, IPV6_HEADER_LEN + 2, 0) // Checksum placeholder
+            writeU32(packet, IPV6_HEADER_LEN + 4, 0) // Unused
+            System.arraycopy(originalPacket, 0, packet, IPV6_HEADER_LEN + 8, quoteLen)
+            val csum = computeTransportChecksum(
+                ipVersion = 6,
+                protocol = PROTO_ICMPV6,
+                srcIp = srcIp,
+                dstIp = dstIp,
+                packet = packet,
+                transportOffset = IPV6_HEADER_LEN,
+                transportLength = icmpLen
+            )
+            writeU16(packet, IPV6_HEADER_LEN + 2, csum)
+            packet
+        } else {
+            val origHeaderLen = (originalPacket[0].toInt() and 0x0F) * 4
+            val quoteLen = originalLength.coerceAtMost(origHeaderLen + 8)
+            val icmpLen = 8 + quoteLen
+            val totalLen = IPV4_HEADER_MIN_LEN + icmpLen
+            val packet = ByteArray(totalLen)
+            writeIpv4Header(packet, totalLen, PROTO_ICMP, srcIp, dstIp)
+            packet[IPV4_HEADER_MIN_LEN] = 3 // Type: Destination Unreachable
+            packet[IPV4_HEADER_MIN_LEN + 1] = 3 // Code: Port Unreachable
+            writeU16(packet, IPV4_HEADER_MIN_LEN + 2, 0) // Checksum placeholder
+            writeU32(packet, IPV4_HEADER_MIN_LEN + 4, 0) // Unused
+            System.arraycopy(originalPacket, 0, packet, IPV4_HEADER_MIN_LEN + 8, quoteLen)
+            val csum = onesComplementChecksum(packet, IPV4_HEADER_MIN_LEN, icmpLen)
+            writeU16(packet, IPV4_HEADER_MIN_LEN + 2, csum)
+            packet
+        }
+    }
+
+    /**
+     * Signed RFC 793 wrap-safe comparison between two 32-bit TCP sequence numbers.
+     * Negative if [a] precedes [b], zero if equal, positive if [a] follows [b].
+     */
+    fun seqDiff(a: Long, b: Long): Int = ((a - b) and 0xFFFFFFFFL).toInt()
 
     private fun writeIpv4Header(
         packet: ByteArray,
