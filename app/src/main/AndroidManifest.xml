@@ -58,6 +58,20 @@
                 android:value="Local VPN for dual-network bonding, firewall, and DNS ad-blocking" />
         </service>
 
+        <!-- Dual-Network Load Balancer VpnService (Pure Kotlin TUN forwarder) -->
+        <service
+            android:name=".network.DualVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local VPN for simultaneous Wi-Fi and Mobile Data load balancing" />
+        </service>
+
         <!-- Shizuku Provider -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

@@ -1,5 +1,8 @@
 package com.aritrashield.app.ui.navigation
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -7,6 +10,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -24,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,6 +41,9 @@ import com.aritrashield.app.ui.booster.SpeedBoosterScreen
 import com.aritrashield.app.ui.dashboard.DashboardScreen
 import com.aritrashield.app.ui.firewall.FirewallScreen
 import com.aritrashield.app.ui.firewall.FirewallViewModel
+import com.aritrashield.app.ui.loadbalancer.AppRoutingScreen
+import com.aritrashield.app.ui.loadbalancer.LoadBalancerDashboardScreen
+import com.aritrashield.app.ui.loadbalancer.LoadBalancerViewModel
 import kotlinx.coroutines.launch
 
 enum class AritraShieldDestination(
@@ -44,10 +52,13 @@ enum class AritraShieldDestination(
     val icon: ImageVector
 ) {
     DASHBOARD("dashboard", "Home", Icons.Rounded.Home),
+    BALANCER("load_balancer", "Balancer", Icons.Rounded.SwapHoriz),
     FIREWALL("firewall", "Firewall", Icons.Rounded.Shield),
     BOOSTER("booster", "Booster", Icons.Rounded.Speed),
     ADBLOCK("adblock", "AdBlock", Icons.Rounded.Block)
 }
+
+private const val ROUTE_APP_ROUTING = "load_balancer_app_routing"
 
 @Composable
 fun AritraShieldRoot(
@@ -95,6 +106,22 @@ fun AritraShieldRoot(
         (diagLogs + crashEvents)
             .sortedByDescending { it.timestamp }
             .take(80)
+    }
+
+    val loadBalancerViewModel: LoadBalancerViewModel = viewModel()
+    val lbNetworkState by loadBalancerViewModel.networkState.collectAsStateWithLifecycle()
+    val lbElapsedMs by loadBalancerViewModel.elapsedDurationMs.collectAsStateWithLifecycle()
+    val lbSpeedTestResult by loadBalancerViewModel.speedTestResult.collectAsStateWithLifecycle()
+    val lbApps by loadBalancerViewModel.filteredApps.collectAsStateWithLifecycle()
+    val lbSearchQuery by loadBalancerViewModel.searchQuery.collectAsStateWithLifecycle()
+    val lbIsLoadingApps by loadBalancerViewModel.isLoadingApps.collectAsStateWithLifecycle()
+
+    val dualVpnPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            loadBalancerViewModel.startAfterPermissionGranted()
+        }
     }
 
     LaunchedEffect(feedbackMessage) {
@@ -160,6 +187,38 @@ fun AritraShieldRoot(
                     onNavigateToBooster = { navigateTab(AritraShieldDestination.BOOSTER) },
                     onNavigateToAdBlock = { navigateTab(AritraShieldDestination.ADBLOCK) },
                     errorMessage = lastErrorMessage
+                )
+            }
+            composable(AritraShieldDestination.BALANCER.route) {
+                LoadBalancerDashboardScreen(
+                    state = lbNetworkState,
+                    elapsedDurationMs = lbElapsedMs,
+                    speedTestResult = lbSpeedTestResult,
+                    onToggleConnection = {
+                        val consentIntent = loadBalancerViewModel.toggleConnection()
+                        if (consentIntent != null) {
+                            dualVpnPermissionLauncher.launch(consentIntent)
+                        }
+                    },
+                    onSelectRoutingMode = loadBalancerViewModel::selectRoutingMode,
+                    onWifiWeightChanged = loadBalancerViewModel::updateWifiWeightPercent,
+                    onRunSpeedTest = loadBalancerViewModel::runSpeedTest,
+                    onOpenAppRouting = {
+                        navController.navigate(ROUTE_APP_ROUTING) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onDismissCellularWarning = loadBalancerViewModel::dismissCellularSleepWarning
+                )
+            }
+            composable(ROUTE_APP_ROUTING) {
+                AppRoutingScreen(
+                    apps = lbApps,
+                    isLoading = lbIsLoadingApps,
+                    searchQuery = lbSearchQuery,
+                    onSearchQueryChange = loadBalancerViewModel::updateSearchQuery,
+                    onSetAppPolicy = loadBalancerViewModel::setAppPolicy,
+                    onNavigateBack = { navController.popBackStack() }
                 )
             }
             composable(AritraShieldDestination.FIREWALL.route) {

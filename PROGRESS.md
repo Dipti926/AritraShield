@@ -5,6 +5,7 @@
 - v2.7.0 (4eca45c): fixed VPN startup force-close (Go LocalAddr() nil panic, specialUse FGS, off-main-thread service)
 - v2.7.0: MTU 1400, DNS cache + failover, protect(fd), QUIC toggle, fixed Per-App Bypass
 - v2.7.0: passive RTT-based dynamic routing, screen-off power-save mode, in-app crash logger
+- v2.8.0: added native Kotlin Dual-Network Load Balancer (`network` package, `DualVpnService`, `TunPacketForwarder`, `WeightedRoundRobinScheduler`, `DualSpeedTestRunner`, `AppRoutingScreen`, `LoadBalancerDashboardScreen`, unit tests)
 
 ## Open / Next
 - Verify on device: VPN start, websites & YouTube loading, battery drain (report issues via Booster -> Engine Diagnostics trace)

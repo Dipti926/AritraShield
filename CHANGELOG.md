@@ -2,6 +2,33 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.8.0] — 2026-12-28
+
+### Added (Native Kotlin Dual-Network Load Balancer)
+- **Dual-Interface Acquisition & Telemetry (`app/src/main/java/com/aritrashield/app/network/DualNetworkManager.kt`):**
+  - Uses `ConnectivityManager.requestNetwork()` to simultaneously acquire and hold active `TRANSPORT_WIFI` and `TRANSPORT_CELLULAR` handles (`NET_CAPABILITY_INTERNET` + `NET_CAPABILITY_NOT_VPN`), keeping mobile data alive alongside Wi-Fi.
+  - Exposes live per-link status (`Active` / `Standby` / `Unavailable`), download/upload speeds, total bytes consumed, and 10 s TCP handshake RTT probes driving adaptive weighting.
+  - Detects cellular acquisition timeouts while Wi-Fi is connected and raises a `CellularSleepWarning` state with a direct shortcut to Developer Options (`Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS`).
+- **Local Dual-Stack VPN & Pure-Kotlin Packet Engine (`DualVpnService.kt`, `IpPacketParser.kt`, `TunPacketForwarder.kt`):**
+  - Configures a dual-stack TUN interface (`10.0.0.2/32`, `fd00::2/128`, MTU `1500`, routes `0.0.0.0/0` & `::/0`) with `addDisallowedApplication(packageName)` loop prevention and `foregroundServiceType="specialUse"` persistent notification showing live combined speeds.
+  - Parses IPv4/IPv6 + TCP/UDP headers (with RFC 1071 & pseudo-header checksums and IPv6 extension-header skipping) and bridges outbound TCP/UDP flows to real sockets explicitly protected via `VpnService.protect(socket)` and bound via `network.bindSocket(socket)` before `connect()`/`send()`.
+  - Clean teardown unregisters `NetworkCallback`s, closes all active TCP/UDP sockets, closes the `ParcelFileDescriptor`, and stops the foreground service on toggle-off, `onRevoke()`, or `onDestroy()`.
+- **Routing Modes & Weighted Round-Robin (`WeightedRoundRobinScheduler.kt`):**
+  - **Weighted** (default `70%` Wi-Fi / `30%` Mobile Data) smooth weighted round-robin distribution.
+  - **Auto-Adaptive** mode dynamically re-weights traffic every 10 s based on measured RTT and throughput.
+  - **Failover / Backup** mode pins 100% of traffic to Wi-Fi and switches new flows to Mobile Data immediately on disconnect or loss of internet validation.
+- **Built-in Speed Test (Dual vs. Single) (`DualSpeedTestRunner.kt`):**
+  - Runs concurrent multi-stream HTTP chunk downloads over Wi-Fi alone, Cellular alone, and Combined mode with explicit socket binding and gain percentage calculation.
+- **Per-App Split Tunneling & Pinning (`AppRoutingRepository.kt`, `AppRoutingScreen.kt`):**
+  - Searchable list of installed user apps with `Combined`, `Wi-Fi Only`, `Cellular Only`, and `Bypass` policies persisted across restarts and resolved via `ConnectivityManager.getConnectionOwnerUid()` (API 29+).
+- **Material 3 Compose UI (`LoadBalancerDashboardScreen.kt`, `LoadBalancerViewModel.kt`, `AritraShieldNav.kt`):**
+  - Added the **Balancer** bottom-bar tab featuring a central Connect/Disconnect toggle with live timer and active mode badge, OEM cellular sleep warning banner, side-by-side Wi-Fi & Mobile Data cards, interactive 0%–100% traffic ratio slider, quick-select mode chips, speed test panel, and App Routing screen.
+- **Unit Tests:**
+  - Added `IpPacketParserTest` (IPv4 UDP & IPv6 TCP round-trips, checksum validation, malformed packet rejection) and `WeightedRoundRobinSchedulerTest` (70/30 distribution, failover, auto-adaptive scoring, per-app pinning) with JUnit 4.
+
+### Kept & Verified
+- Existing Shizuku firewall, DNS ad-blocker, `AritraShieldVpnService` / `netmerge` Go bonding engine, and persistent signing configuration remain unchanged.
+
 ## [v2.7.0] — 2026-12-28
 
 ### Fixed (Immediate Force-Close Crash on "Start VPN Service")
