@@ -40,15 +40,44 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Restore Persistent Signing Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ARITRASHIELD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p app/signing
+            echo "$KEYSTORE_B64" | base64 --decode > app/signing/aritrashield-release.jks
+            echo "ARITRASHIELD_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/signing/aritrashield-release.jks" >> "$GITHUB_ENV"
+            echo "Persistent signing keystore restored."
+          else
+            echo "::warning::ARITRASHIELD_KEYSTORE_BASE64 secret not set; falling back to ephemeral debug keystore."
+          fi
+
       - name: Build Debug & Release APKs
+        env:
+          ARITRASHIELD_KEYSTORE_PASSWORD: ${{ secrets.ARITRASHIELD_KEYSTORE_PASSWORD }}
+          ARITRASHIELD_KEY_ALIAS: ${{ secrets.ARITRASHIELD_KEY_ALIAS }}
+          ARITRASHIELD_KEY_PASSWORD: ${{ secrets.ARITRASHIELD_KEY_PASSWORD }}
         run: ./gradlew assembleDebug assembleRelease --no-daemon
+
+      - name: Verify APK Signing Certificates
+        run: |
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          echo "=== Debug APK certificate ==="
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+          echo "=== Release APK certificate ==="
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Cleanup Temporary Keystore
+        if: always()
+        run: rm -f app/signing/aritrashield-release.jks
 
       - name: Prepare versioned APK artifact
         id: apk
         run: |
-          VERSION="${GITHUB_REF_NAME:-v2.1.0}"
+          VERSION="${GITHUB_REF_NAME:-v2.1.1}"
           if [[ "$VERSION" != v* ]]; then
-            VERSION="v2.1.0"
+            VERSION="v2.1.1"
           fi
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/AritraShield-${VERSION}-debug.apk"

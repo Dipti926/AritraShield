@@ -1,9 +1,40 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+val signingPropsFile = rootProject.file("app/signing/signing.properties")
+val signingProps = Properties().apply {
+    if (signingPropsFile.exists()) {
+        signingPropsFile.inputStream().use { load(it) }
+    }
+}
+
+val resolvedKeystorePath: String? =
+    System.getenv("ARITRASHIELD_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+        ?: signingProps.getProperty("storeFile")
+val resolvedKeystoreFile = resolvedKeystorePath?.let { path ->
+    val f = file(path)
+    if (f.exists()) f else rootProject.file(path)
+}?.takeIf { it.exists() }
+val resolvedStorePassword: String? =
+    System.getenv("ARITRASHIELD_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+        ?: signingProps.getProperty("storePassword")
+val resolvedKeyAlias: String? =
+    System.getenv("ARITRASHIELD_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+        ?: signingProps.getProperty("keyAlias")
+val resolvedKeyPassword: String? =
+    System.getenv("ARITRASHIELD_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+        ?: signingProps.getProperty("keyPassword")
+
+val hasPersistentSigning = resolvedKeystoreFile != null &&
+    !resolvedStorePassword.isNullOrBlank() &&
+    !resolvedKeyAlias.isNullOrBlank() &&
+    !resolvedKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.aritrashield.app"
@@ -13,8 +44,8 @@ android {
         applicationId = "com.aritrashield.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1.0"
+        versionCode = 4
+        versionName = "2.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -39,6 +70,19 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasPersistentSigning) {
+            create("aritrashield") {
+                storeFile = resolvedKeystoreFile
+                storePassword = resolvedStorePassword
+                keyAlias = resolvedKeyAlias
+                keyPassword = resolvedKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -46,11 +90,18 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasPersistentSigning) {
+                signingConfigs.getByName("aritrashield")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             applicationIdSuffix = ""
             isDebuggable = true
+            if (hasPersistentSigning) {
+                signingConfig = signingConfigs.getByName("aritrashield")
+            }
         }
     }
 

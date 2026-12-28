@@ -2,6 +2,16 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.1.1] — 2026-12-28
+
+### Fixed
+- **Persistent signing keystore across all builds:** Previous GitHub Actions builds (`v1.0.0`, `v2.0.0`, `v2.1.0`) fell back to each runner's ephemeral `~/.android/debug.keystore`, so every new release had a different signature and could not install over the previous version.
+- Both **debug** and **release** APKs are now signed with a single persistent keystore stored securely in GitHub Actions Secrets (`ARITRASHIELD_KEYSTORE_BASE64`, `ARITRASHIELD_KEYSTORE_PASSWORD`, `ARITRASHIELD_KEY_ALIAS`, `ARITRASHIELD_KEY_PASSWORD`) and verified with `apksigner verify --print-certs` on every CI run.
+- **Certificate SHA-256:** `AD:93:6F:F6:DC:D8:09:28:CF:5B:38:DF:F7:DC:DE:61:D8:24:7D:E2:7F:19:9D:26:68:77:BD:5F:C6:2D:8F:1D` (valid until May 15, 2054).
+
+### Important Upgrade Note
+- Because earlier ephemeral CI keys cannot be recovered, **uninstall the previous version once** (export your Firewall rules JSON first if you want to restore them) and install `v2.1.1`. Starting with `v2.1.1`, **all future debug and release updates will install directly over the existing app** with data preserved.
+
 ## [v2.1.0] — 2026-12-28
 
 ### Fixed
