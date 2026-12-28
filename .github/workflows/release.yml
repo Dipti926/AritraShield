@@ -47,10 +47,8 @@ jobs:
           go test -race ./...
 
       - name: Build Go Bonding Engine (netmerge.aar)
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
         run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
           chmod +x scripts/build-go.sh
           ./scripts/build-go.sh
 
