@@ -11,7 +11,7 @@ Built with **Kotlin 2.0**, **Jetpack Compose**, **Material 3 Expressive**, **Roo
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-10b981)](https://github.com/Dipti926/AritraShield)
 [![Material 3 Expressive](https://img.shields.io/badge/UI-Material%203%20Expressive-6366f1)](https://m3.material.io/)
 
-[Landing Page](https://dipti926.github.io/AritraShield/) · [Download v1.0.0](https://github.com/Dipti926/AritraShield/releases) · [Report Bug](https://github.com/Dipti926/AritraShield/issues)
+[Landing Page](https://dipti926.github.io/AritraShield/) · [Download v2.1.0](https://github.com/Dipti926/AritraShield/releases) · [Changelog](CHANGELOG.md) · [Report Bug](https://github.com/Dipti926/AritraShield/issues)
 
 </div>
 
@@ -77,6 +77,7 @@ com.aritrashield.app
 ### Prerequisites
 - **JDK 17** or newer
 - **Android SDK 35** (`compileSdk = 35`, `minSdk = 26`, `targetSdk = 35`)
+- **Android NDK `29.0.14206865`** (builds vendored `hev-socks5-tunnel`)
 - **Gradle 8.10.2** (via included `./gradlew`)
 
 ### Build Commands
@@ -98,11 +99,17 @@ APKs are output to `app/build/outputs/apk/`.
 ## 🗺️ Roadmap
 
 - [x] **Stage 1 (`v1.0.0`):** Gradle setup, GitHub Actions CI/CD, Material 3 Expressive 4-tab UI, Room DB, DataStore, and working Shizuku per-app firewall.
-- [ ] **Stage 2 (`v2.0.0`):** Unified `VpnService` packet & DNS engine, live hosts downloading/filtering, and Dual-Lane socket binding for true Wi-Fi + Cellular aggregation.
+- [x] **Stage 2 (`v2.0.0`):** Unified `VpnService`, `DualLaneNetworkManager`, and `DnsFilterEngine` wiring.
+- [x] **Stage 3 (`v2.1.0`):** Full-tunnel native `hev-socks5-tunnel` + async local SOCKS5 dual-lane proxy, real per-connection Wi-Fi + Mobile Data bonding, Private DNS compatibility fix, IPv4/CLAT `AAAA` suppression, DNS response cache, batched Room logging, persisted overrides, and accurate per-lane speed counters.
+
+### Notes on Private DNS & Speed
+- Opportunistic Private DNS ("Automatic") falls back cleanly when AritraShield is active. **Strict** Private DNS hostname mode works through the tunnel but bypasses AritraShield's local DNS AdBlocker.
+- Single TCP connections stay on one lane; multi-connection workloads (browsing, streaming segments, parallel downloads) benefit from both lanes.
 
 ---
 
 ## 🤝 Acknowledgements
 
+- [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) (MIT) by heiher for the native userspace lwIP TUN-to-SOCKS5 tunnel.
 - [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps for non-root privileged API access.
-- Inspired by [NetCordon](https://github.com/sachinmandawi/NetCordon) for per-app firewall UX and Duolane-style network bonding interfaces.
+- Inspired by [NetCordon](https://github.com/sachinmandawi/NetCordon) for per-app firewall UX and the public [duolane-app](https://github.com/duolaneapp/duolane-app) README/UX concepts (Duolane itself is closed-source).

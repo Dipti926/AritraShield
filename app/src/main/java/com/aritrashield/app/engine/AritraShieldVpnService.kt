@@ -25,19 +25,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.FileInputStream
-import java.io.FileOutputStream
+import java.io.File
 import java.util.Locale
 
 /**
- * Unified foreground [VpnService] for AritraShield Stage 2.
+ * Unified foreground [VpnService] for AritraShield v2.1+.
  *
- * Hosts both:
- * 1. [DualLaneNetworkManager] (Wi-Fi + Cellular bonding/aggregation & socket binding)
- * 2. [DnsFilterEngine] (local UDP:53 DNS interception, O(1) HashSet/Bloom ad-blocking)
+ * Uses a full-tunnel IPv4 VPN (`0.0.0.0/0`) backed by the native `hev-socks5-tunnel`
+ * (lwIP userspace TCP/IP + UDP) feeding an in-process [LocalSocksServer].
  *
- * Shizuku continues to enforce per-app firewall policies independently, avoiding any
- * single-VPN conflict on Android.
+ * Every outbound connection is protected and bound directly to either Wi-Fi or Mobile Data
+ * by [DualLaneNetworkManager], while all DNS (UDP & TCP port 53) is handled asynchronously
+ * by [DnsFilterEngine] with fast AAAA suppression so traffic stays bonded over IPv4/CLAT.
  */
 class AritraShieldVpnService : VpnService() {
 
@@ -51,7 +50,7 @@ class AritraShieldVpnService : VpnService() {
 
         private const val TUN_ADDRESS = "10.111.222.1"
         private const val TUN_DNS_SERVER = "10.111.222.2"
-        private const val TUN_MTU = 1500
+        private const val TUN_MTU = 8500
 
         private val _engineState = MutableStateFlow(EngineState.STOPPED)
         val engineState: StateFlow<EngineState> = _engineState.asStateFlow()
@@ -59,7 +58,7 @@ class AritraShieldVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tunInterface: ParcelFileDescriptor? = null
-    private var packetLoopJob: Job? = null
+    private var socksServer: LocalSocksServer? = null
     private var notificationJob: Job? = null
 
     private val app: AritraShieldApp
@@ -102,21 +101,47 @@ class AritraShieldVpnService : VpnService() {
             return
         }
         _engineState.value = EngineState.STARTING
-
         startAsForeground(buildNotification(combinedMbps = 0.0, blockedAds = 0L))
+
+        // Start lane monitoring first so underlying networks are known as soon as the tunnel comes up
+        app.dualLaneNetworkManager.onLanesChanged = { networks ->
+            runCatching { setUnderlyingNetworks(networks) }
+        }
+        app.dualLaneNetworkManager.startMonitoring()
+
+        val server = LocalSocksServer(
+            vpnService = this,
+            dualLaneManager = app.dualLaneNetworkManager,
+            dnsFilterEngine = app.dnsFilterEngine,
+            virtualDnsIp = TUN_DNS_SERVER
+        )
+        val socksPort = runCatching { server.start() }.getOrElse { ex ->
+            Log.e(TAG, "Failed to start local SOCKS5 server", ex)
+            app.dualLaneNetworkManager.onLanesChanged = null
+            app.dualLaneNetworkManager.stopMonitoring()
+            _engineState.value = EngineState.ERROR
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        socksServer = server
 
         val descriptor = runCatching {
             Builder()
-                .setSession("AritraShield Unified Engine")
+                .setSession("AritraShield Dual-Lane Engine")
                 .setMtu(TUN_MTU)
                 .addAddress(TUN_ADDRESS, 24)
+                .addRoute("0.0.0.0", 0)
                 .addDnsServer(TUN_DNS_SERVER)
-                // Route only our virtual DNS server into the TUN interface so allowed TCP/UDP traffic
-                // flows freely over native Wi-Fi/Cellular while all DNS queries pass through DnsFilterEngine.
-                .addRoute(TUN_DNS_SERVER, 32)
                 .setBlocking(true)
                 .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        setMetered(false)
+                    }
                     runCatching { addDisallowedApplication(packageName) }
+                    app.dualLaneNetworkManager.getUnderlyingNetworksArray()?.let {
+                        runCatching { setUnderlyingNetworks(it) }
+                    }
                 }
                 .establish()
         }.onFailure {
@@ -125,6 +150,10 @@ class AritraShieldVpnService : VpnService() {
 
         if (descriptor == null) {
             Log.e(TAG, "TUN descriptor returned null; stopping service")
+            socksServer?.stop()
+            socksServer = null
+            app.dualLaneNetworkManager.onLanesChanged = null
+            app.dualLaneNetworkManager.stopMonitoring()
             _engineState.value = EngineState.ERROR
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -132,72 +161,88 @@ class AritraShieldVpnService : VpnService() {
         }
 
         tunInterface = descriptor
-        app.dualLaneNetworkManager.startMonitoring()
+
+        val configFile = writeHevConfig(socksPort)
+        val started = runCatching {
+            TProxyService.TProxyStartService(configFile.absolutePath, descriptor.fd)
+        }.onFailure {
+            Log.e(TAG, "TProxyStartService threw exception", it)
+        }.getOrDefault(false)
+
+        if (!started) {
+            Log.e(TAG, "TProxyStartService returned false; aborting")
+            runCatching { descriptor.close() }
+            tunInterface = null
+            socksServer?.stop()
+            socksServer = null
+            app.dualLaneNetworkManager.onLanesChanged = null
+            app.dualLaneNetworkManager.stopMonitoring()
+            _engineState.value = EngineState.ERROR
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
 
         serviceScope.launch {
             app.dnsFilterEngine.loadCachedBlocklists()
         }
 
         _engineState.value = EngineState.RUNNING
-        startPacketLoop(descriptor)
         startNotificationUpdater()
-        Log.i(TAG, "AritraShield Unified Engine started")
+        Log.i(TAG, "AritraShield Dual-Lane Engine started (SOCKS5 127.0.0.1:$socksPort, MTU $TUN_MTU)")
     }
 
     private fun stopVpnEngine() {
         if (_engineState.value == EngineState.STOPPED) return
         _engineState.value = EngineState.STOPPING
 
-        packetLoopJob?.cancel()
-        packetLoopJob = null
-
         notificationJob?.cancel()
         notificationJob = null
+
+        // Stop native tunnel BEFORE closing tunInterface (hev does not close external fd)
+        runCatching {
+            if (TProxyService.TProxyIsRunning()) {
+                TProxyService.TProxyStopService()
+            }
+        }.onFailure {
+            Log.w(TAG, "Error stopping TProxyService: ${it.message}")
+        }
 
         runCatching { tunInterface?.close() }
         tunInterface = null
 
+        runCatching { socksServer?.stop() }
+        socksServer = null
+
+        app.dualLaneNetworkManager.onLanesChanged = null
         app.dualLaneNetworkManager.stopMonitoring()
         stopForeground(STOP_FOREGROUND_REMOVE)
         _engineState.value = EngineState.STOPPED
-        Log.i(TAG, "AritraShield Unified Engine stopped")
+        Log.i(TAG, "AritraShield Dual-Lane Engine stopped")
     }
 
-    private fun startPacketLoop(descriptor: ParcelFileDescriptor) {
-        packetLoopJob?.cancel()
-        packetLoopJob = serviceScope.launch {
-            val input = FileInputStream(descriptor.fileDescriptor)
-            val output = FileOutputStream(descriptor.fileDescriptor)
-            val buffer = ByteArray(TUN_MTU)
-
-            try {
-                while (isActive && _engineState.value == EngineState.RUNNING) {
-                    val readLen = input.read(buffer)
-                    if (readLen <= 0) {
-                        delay(10)
-                        continue
-                    }
-
-                    val response = app.dnsFilterEngine.processTunPacket(
-                        rawPacket = buffer,
-                        length = readLen,
-                        vpnService = this@AritraShieldVpnService,
-                        dualLaneManager = app.dualLaneNetworkManager
-                    )
-
-                    if (response != null) {
-                        synchronized(output) {
-                            output.write(response)
-                            output.flush()
-                        }
-                    }
-                }
-            } catch (ex: Exception) {
-                if (isActive && _engineState.value == EngineState.RUNNING) {
-                    Log.w(TAG, "TUN packet loop ended: ${ex.message}")
-                }
-            }
-        }
+    private fun writeHevConfig(socksPort: Int): File {
+        val configFile = File(cacheDir, "hev-tunnel.yml")
+        val yaml = """
+            tunnel:
+              name: tun0
+              mtu: $TUN_MTU
+              multi-queue: false
+              ipv4: $TUN_ADDRESS
+              icmp: 'off'
+            socks5:
+              port: $socksPort
+              address: 127.0.0.1
+              udp: 'udp'
+            misc:
+              task-stack-size: 86016
+              tcp-buffer-size: 65536
+              connect-timeout: 5000
+              read-write-timeout: 60000
+              log-level: warn
+        """.trimIndent()
+        configFile.writeText(yaml)
+        return configFile
     }
 
     private fun startNotificationUpdater() {

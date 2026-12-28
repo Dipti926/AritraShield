@@ -7,11 +7,17 @@ import com.aritrashield.app.data.local.BlocklistDao
 import com.aritrashield.app.data.local.BlocklistEntity
 import com.aritrashield.app.data.local.DnsLogDao
 import com.aritrashield.app.data.local.DnsLogEntity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
@@ -23,7 +29,9 @@ import java.net.InetAddress
 import java.net.URL
 import java.nio.ByteBuffer
 import java.util.BitSet
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -37,7 +45,7 @@ private class DomainBloomFilter(private val bitSize: Int = 1 shl 20) {
     fun add(domain: String) {
         val h1 = hash1(domain)
         val h2 = hash2(domain)
-        bits.set((h1) and mask)
+        bits.set(h1 and mask)
         bits.set((h1 + h2) and mask)
         bits.set((h1 + h2 * 2) and mask)
     }
@@ -68,27 +76,27 @@ private class DomainBloomFilter(private val bitSize: Int = 1 shl 20) {
     }
 }
 
-data class ParsedDnsPacket(
-    val srcIp: ByteArray,
-    val dstIp: ByteArray,
-    val srcPort: Int,
-    val dstPort: Int,
-    val ipHeaderLen: Int,
-    val dnsPayload: ByteArray,
+private data class ParsedDnsQuestion(
     val transactionId: Int,
     val domain: String,
     val queryType: Int,
     val questionEndOffset: Int
 )
 
+private data class DnsCacheEntry(
+    val response: ByteArray,
+    val expiresAtMs: Long
+)
+
 /**
- * No-root local DNS AdBlocker inspired by blockads-android.
+ * High-speed async DNS AdBlocker & resolver.
  *
  * - Maintains an O(1) in-memory [HashSet] + [DomainBloomFilter] loaded from cached Room blocklists.
- * - Supports downloading and parsing remote hosts/AdBlock filter lists (StevenBlack, AdGuard DNS, EasyList).
- * - Honors user Whitelist and Blacklist overrides first.
- * - Builds fast `0.0.0.0` / `::` / `NXDOMAIN` responses for blocked queries and forwards allowed
- *   queries upstream via [VpnService.protect].
+ * - Honors persisted user Whitelist and Blacklist overrides first.
+ * - Answers AAAA queries with empty NOERROR so apps use IPv4 inside the tunnel (keeps bonding working over CLAT/464XLAT).
+ * - Uses a 1024-entry, 30s response cache for instant repeat lookups.
+ * - Forwards allowed queries asynchronously over protected, lane-bound UDP sockets with 1.5s timeout and fallback lane retry.
+ * - Batches DNS log inserts into Room every ~1s via a non-blocking [Channel] and trims old rows to keep storage bounded.
  */
 class DnsFilterEngine(
     private val context: Context,
@@ -100,7 +108,12 @@ class DnsFilterEngine(
         private const val UPSTREAM_PRIMARY = "1.1.1.1"
         private const val UPSTREAM_SECONDARY = "8.8.8.8"
         private const val DNS_PORT = 53
+        private const val UPSTREAM_TIMEOUT_MS = 1500
         private const val MAX_DOMAINS_PER_LIST = 180_000
+        private const val CACHE_MAX_ENTRIES = 1024
+        private const val CACHE_TTL_MS = 30_000L
+        private const val LOG_FLUSH_INTERVAL_MS = 1000L
+        private const val MAX_LOG_ROWS = 2000
 
         private val STARTER_BLOCKLIST = setOf(
             "googleads.g.doubleclick.net",
@@ -121,6 +134,15 @@ class DnsFilterEngine(
     }
 
     private val blocklistDir = File(context.filesDir, "blocklists").apply { mkdirs() }
+    private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val logChannel = Channel<DnsLogEntity>(capacity = 512)
+    private val flushCounter = AtomicInteger(0)
+
+    private val responseCache = object : LinkedHashMap<String, DnsCacheEntry>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DnsCacheEntry>?): Boolean {
+            return size > CACHE_MAX_ENTRIES
+        }
+    }
 
     @Volatile
     private var enabled: Boolean = true
@@ -145,12 +167,44 @@ class DnsFilterEngine(
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    init {
+        startLogBatchWriter()
+    }
+
+    private fun startLogBatchWriter() {
+        engineScope.launch {
+            val batch = ArrayList<DnsLogEntity>(64)
+            while (isActive) {
+                delay(LOG_FLUSH_INTERVAL_MS)
+                while (batch.size < 128) {
+                    val next = logChannel.tryReceive().getOrNull() ?: break
+                    batch.add(next)
+                }
+                if (batch.isNotEmpty()) {
+                    runCatching { dnsLogDao.insertLogs(batch) }
+                    batch.clear()
+                    if (flushCounter.incrementAndGet() % 30 == 0) {
+                        runCatching { dnsLogDao.trimOldLogs(MAX_LOG_ROWS) }
+                    }
+                }
+            }
+        }
+    }
+
     fun setEnabled(isEnabled: Boolean) {
         enabled = isEnabled
     }
 
     fun getSessionBlockedCount(): Long = sessionBlockedCount.get()
     fun getSessionAllowedCount(): Long = sessionAllowedCount.get()
+
+    fun loadUserOverrides(whitelist: Set<String>, blacklist: Set<String>) {
+        userWhitelist.clear()
+        whitelist.mapNotNull { normalizeDomain(it) }.forEach { userWhitelist.add(it) }
+        userBlacklist.clear()
+        blacklist.mapNotNull { normalizeDomain(it) }.forEach { userBlacklist.add(it) }
+        synchronized(responseCache) { responseCache.clear() }
+    }
 
     fun setDomainOverride(rawDomain: String, blocked: Boolean) {
         val domain = normalizeDomain(rawDomain) ?: return
@@ -160,6 +214,9 @@ class DnsFilterEngine(
         } else {
             userBlacklist.remove(domain)
             userWhitelist.add(domain)
+        }
+        synchronized(responseCache) {
+            responseCache.entries.removeAll { it.key.startsWith("$domain|") }
         }
     }
 
@@ -171,7 +228,6 @@ class DnsFilterEngine(
         if (!enabled) return null
         val domain = normalizeDomain(rawDomain) ?: return null
 
-        // Walk domain + parent suffixes (e.g. a.b.doubleclick.net -> b.doubleclick.net -> doubleclick.net)
         var candidate: String? = domain
         while (candidate != null) {
             if (userWhitelist.contains(candidate)) return null
@@ -189,6 +245,138 @@ class DnsFilterEngine(
             }
         }
         return null
+    }
+
+    /**
+     * DNS-in, DNS-out async resolver used by both UDP and TCP DNS handlers in [LocalSocksServer].
+     */
+    suspend fun resolve(
+        queryPayload: ByteArray,
+        vpnService: VpnService,
+        dualLaneManager: DualLaneNetworkManager
+    ): ByteArray {
+        val parsed = parseDnsQuestion(queryPayload)
+            ?: return forwardDnsQuery(queryPayload, vpnService, dualLaneManager)
+                ?: buildServFail(queryPayload)
+
+        // Return empty NOERROR for AAAA so apps stay on IPv4 inside the tunnel.
+        // This keeps Wi-Fi + Cellular bonding active even on IPv6-only/CLAT mobile networks.
+        if (parsed.queryType == 28) {
+            return buildEmptyNoError(queryPayload, parsed)
+        }
+
+        val matchedReason = matchBlockedReason(parsed.domain)
+        val isBlocked = matchedReason != null
+
+        if (isBlocked) {
+            sessionBlockedCount.incrementAndGet()
+            enqueueLog(parsed.domain, parsed.queryType, isBlocked = true, matchedReason = matchedReason)
+            return buildBlockedDnsResponse(queryPayload, parsed)
+        }
+
+        sessionAllowedCount.incrementAndGet()
+        enqueueLog(parsed.domain, parsed.queryType, isBlocked = false, matchedReason = null)
+
+        val cacheKey = "${parsed.domain}|${parsed.queryType}"
+        val now = System.currentTimeMillis()
+        val cached = synchronized(responseCache) {
+            val entry = responseCache[cacheKey]
+            if (entry != null && entry.expiresAtMs > now) entry.response else null
+        }
+        if (cached != null) {
+            return patchTransactionId(cached, parsed.transactionId)
+        }
+
+        val upstreamResp = withContext(Dispatchers.IO) {
+            forwardDnsQuery(queryPayload, vpnService, dualLaneManager)
+        } ?: return buildBlockedDnsResponse(queryPayload, parsed, useNxDomain = true)
+
+        if (upstreamResp.size >= 12) {
+            val rcode = upstreamResp[3].toInt() and 0x0F
+            if (rcode == 0) {
+                synchronized(responseCache) {
+                    responseCache[cacheKey] = DnsCacheEntry(
+                        response = upstreamResp.copyOf(),
+                        expiresAtMs = now + CACHE_TTL_MS
+                    )
+                }
+            }
+        }
+
+        return upstreamResp
+    }
+
+    private fun enqueueLog(domain: String, qtype: Int, isBlocked: Boolean, matchedReason: String?) {
+        logChannel.trySend(
+            DnsLogEntity(
+                domain = domain,
+                packageName = "system.dns",
+                appName = "DNS Engine",
+                queryType = qtypeToString(qtype),
+                isBlocked = isBlocked,
+                matchedList = matchedReason,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private fun forwardDnsQuery(
+        query: ByteArray,
+        vpnService: VpnService,
+        dualLaneManager: DualLaneNetworkManager
+    ): ByteArray? {
+        val candidates = dualLaneManager.selectLaneCandidates()
+        val upstreams = arrayOf(UPSTREAM_PRIMARY, UPSTREAM_SECONDARY)
+
+        for (candidate in candidates) {
+            val server = if (candidate.type == LaneType.CELLULAR) upstreams[0] else upstreams[0]
+            val resp = queryUpstream(query, server, candidate, vpnService, dualLaneManager)
+            if (resp != null) {
+                dualLaneManager.recordLaneSuccess(candidate.type)
+                return resp
+            }
+            // Retry secondary upstream on the same lane before failing over
+            val resp2 = queryUpstream(query, upstreams[1], candidate, vpnService, dualLaneManager)
+            if (resp2 != null) {
+                dualLaneManager.recordLaneSuccess(candidate.type)
+                return resp2
+            }
+        }
+        return null
+    }
+
+    private fun queryUpstream(
+        query: ByteArray,
+        upstreamIp: String,
+        candidate: LaneCandidate,
+        vpnService: VpnService,
+        dualLaneManager: DualLaneNetworkManager
+    ): ByteArray? {
+        var socket: DatagramSocket? = null
+        return try {
+            socket = DatagramSocket()
+            vpnService.protect(socket)
+            candidate.network?.bindSocket(socket)
+            socket.soTimeout = UPSTREAM_TIMEOUT_MS
+
+            val serverAddr = InetAddress.getByName(upstreamIp)
+            socket.send(DatagramPacket(query, query.size, serverAddr, DNS_PORT))
+
+            val respBuf = ByteArray(1500)
+            val respPacket = DatagramPacket(respBuf, respBuf.size)
+            socket.receive(respPacket)
+            dualLaneManager.recordBytes(
+                lane = candidate.type,
+                rxBytes = respPacket.length.toLong(),
+                txBytes = query.size.toLong()
+            )
+            respBuf.copyOf(respPacket.length)
+        } catch (ex: Exception) {
+            Log.d(TAG, "Upstream DNS $upstreamIp via ${candidate.type} failed: ${ex.message}")
+            null
+        } finally {
+            runCatching { socket?.close() }
+        }
     }
 
     /**
@@ -267,7 +455,7 @@ class DnsFilterEngine(
             connectTimeout = 8_000
             readTimeout = 15_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "AritraShield/2.0")
+            setRequestProperty("User-Agent", "AritraShield/2.1")
         }
 
         try {
@@ -287,21 +475,15 @@ class DnsFilterEngine(
         return result
     }
 
-    /**
-     * Parses hosts format (`0.0.0.0 example.com`, `127.0.0.1 example.com`),
-     * AdBlock format (`||example.com^`), and plain domain lists.
-     */
     internal fun parseFilterLine(raw: String): String? {
         var line = raw.trim()
         if (line.isEmpty() || line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) {
             return null
         }
 
-        // Strip inline comments
         val hashIdx = line.indexOf('#')
         if (hashIdx >= 0) line = line.substring(0, hashIdx).trim()
 
-        // AdBlock rule format: ||domain.com^
         if (line.startsWith("||")) {
             val withoutPrefix = line.removePrefix("||")
             val caretIdx = withoutPrefix.indexOfAny(charArrayOf('^', '/', '$'))
@@ -309,13 +491,11 @@ class DnsFilterEngine(
             return normalizeDomain(domain)
         }
 
-        // Hosts format: 0.0.0.0 domain.com or 127.0.0.1 domain.com
         val parts = line.split(Regex("\\s+"))
         if (parts.size >= 2 && (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1" || parts[0] == "::1")) {
             return normalizeDomain(parts[1])
         }
 
-        // Plain domain line
         if (!line.contains(' ') && line.contains('.')) {
             return normalizeDomain(line)
         }
@@ -323,127 +503,21 @@ class DnsFilterEngine(
         return null
     }
 
-    /**
-     * Handles a raw IPv4 packet read from the TUN interface.
-     * Returns a response IPv4+UDP DNS packet if this was a DNS query (UDP port 53), or null otherwise.
-     */
-    suspend fun processTunPacket(
-        rawPacket: ByteArray,
-        length: Int,
-        vpnService: VpnService,
-        dualLaneManager: DualLaneNetworkManager
-    ): ByteArray? {
-        val parsed = parseIpv4UdpDns(rawPacket, length) ?: return null
-        val matchedReason = matchBlockedReason(parsed.domain)
-        val isBlocked = matchedReason != null
-
-        if (isBlocked) {
-            sessionBlockedCount.incrementAndGet()
-        } else {
-            sessionAllowedCount.incrementAndGet()
-        }
-
-        // Persist DNS event to Room (non-blocking I/O)
-        runCatching {
-            dnsLogDao.insertLog(
-                DnsLogEntity(
-                    domain = parsed.domain,
-                    packageName = "system.dns",
-                    appName = "DNS Engine",
-                    queryType = qtypeToString(parsed.queryType),
-                    isBlocked = isBlocked,
-                    matchedList = matchedReason,
-                    timestamp = System.currentTimeMillis()
-                )
-            )
-        }
-
-        val dnsResponse = if (isBlocked) {
-            buildBlockedDnsResponse(parsed)
-        } else {
-            forwardDnsQuery(parsed.dnsPayload, vpnService, dualLaneManager)
-                ?: buildBlockedDnsResponse(parsed, useNxDomain = true)
-        }
-
-        return buildIpv4UdpPacket(
-            srcIp = parsed.dstIp,
-            dstIp = parsed.srcIp,
-            srcPort = parsed.dstPort,
-            dstPort = parsed.srcPort,
-            payload = dnsResponse
-        )
-    }
-
-    private fun forwardDnsQuery(
-        query: ByteArray,
-        vpnService: VpnService,
-        dualLaneManager: DualLaneNetworkManager
-    ): ByteArray? {
-        val upstreams = listOf(UPSTREAM_PRIMARY, UPSTREAM_SECONDARY)
-        for (upstream in upstreams) {
-            var socket: DatagramSocket? = null
-            var boundNet: android.net.Network? = null
-            try {
-                socket = DatagramSocket()
-                vpnService.protect(socket)
-                boundNet = dualLaneManager.bindDatagramSocket(socket)
-                socket.soTimeout = 2500
-
-                val serverAddr = InetAddress.getByName(upstream)
-                socket.send(DatagramPacket(query, query.size, serverAddr, DNS_PORT))
-
-                val respBuf = ByteArray(1500)
-                val respPacket = DatagramPacket(respBuf, respBuf.size)
-                socket.receive(respPacket)
-                return respBuf.copyOf(respPacket.length)
-            } catch (ex: Exception) {
-                Log.w(TAG, "Upstream DNS $upstream failed: ${ex.message}")
-            } finally {
-                dualLaneManager.releaseSocketTrack(boundNet)
-                runCatching { socket?.close() }
-            }
-        }
-        return null
-    }
-
-    internal fun parseIpv4UdpDns(packet: ByteArray, length: Int): ParsedDnsPacket? {
-        if (length < 28) return null
-        val version = (packet[0].toInt() ushr 4) and 0x0F
-        if (version != 4) return null
-
-        val ihl = (packet[0].toInt() and 0x0F) * 4
-        if (length < ihl + 8 + 12) return null
-
-        val protocol = packet[9].toInt() and 0xFF
-        if (protocol != 17) return null // UDP only
-
-        val srcIp = packet.copyOfRange(12, 16)
-        val dstIp = packet.copyOfRange(16, 20)
-
-        val srcPort = ((packet[ihl].toInt() and 0xFF) shl 8) or (packet[ihl + 1].toInt() and 0xFF)
-        val dstPort = ((packet[ihl + 2].toInt() and 0xFF) shl 8) or (packet[ihl + 3].toInt() and 0xFF)
-        if (dstPort != DNS_PORT) return null
-
-        val udpLen = ((packet[ihl + 4].toInt() and 0xFF) shl 8) or (packet[ihl + 5].toInt() and 0xFF)
-        val dnsStart = ihl + 8
-        val dnsEnd = (ihl + udpLen).coerceAtMost(length)
-        if (dnsEnd - dnsStart < 12) return null
-
-        val dnsPayload = packet.copyOfRange(dnsStart, dnsEnd)
+    private fun parseDnsQuestion(dnsPayload: ByteArray): ParsedDnsQuestion? {
+        if (dnsPayload.size < 12) return null
         val txId = ((dnsPayload[0].toInt() and 0xFF) shl 8) or (dnsPayload[1].toInt() and 0xFF)
-        val qrFlag = (dnsPayload[2].toInt() and 0x80)
-        if (qrFlag != 0) return null // Ignore responses
+        val qrFlag = dnsPayload[2].toInt() and 0x80
+        if (qrFlag != 0) return null
 
-        // Parse QNAME
         var pos = 12
-        val labels = mutableListOf<String>()
+        val labels = ArrayList<String>(4)
         while (pos < dnsPayload.size) {
             val labelLen = dnsPayload[pos].toInt() and 0xFF
             if (labelLen == 0) {
                 pos++
                 break
             }
-            if ((labelLen and 0xC0) != 0) return null // Unexpected compression in query
+            if ((labelLen and 0xC0) != 0) return null
             pos++
             if (pos + labelLen > dnsPayload.size) return null
             labels.add(String(dnsPayload, pos, labelLen, Charsets.US_ASCII))
@@ -454,13 +528,7 @@ class DnsFilterEngine(
         val qtype = ((dnsPayload[pos].toInt() and 0xFF) shl 8) or (dnsPayload[pos + 1].toInt() and 0xFF)
         val questionEnd = pos + 4
 
-        return ParsedDnsPacket(
-            srcIp = srcIp,
-            dstIp = dstIp,
-            srcPort = srcPort,
-            dstPort = dstPort,
-            ipHeaderLen = ihl,
-            dnsPayload = dnsPayload,
+        return ParsedDnsQuestion(
             transactionId = txId,
             domain = labels.joinToString(".").lowercase(),
             queryType = qtype,
@@ -468,11 +536,43 @@ class DnsFilterEngine(
         )
     }
 
+    private fun buildEmptyNoError(queryPayload: ByteArray, parsed: ParsedDnsQuestion): ByteArray {
+        val questionSection = queryPayload.copyOfRange(12, parsed.questionEndOffset)
+        val buf = ByteBuffer.allocate(12 + questionSection.size)
+        buf.putShort(parsed.transactionId.toShort())
+        buf.putShort(0x8180.toShort()) // QR=1, RD=1, RA=1, NOERROR
+        buf.putShort(1) // QDCOUNT
+        buf.putShort(0) // ANCOUNT = 0
+        buf.putShort(0) // NSCOUNT
+        buf.putShort(0) // ARCOUNT
+        buf.put(questionSection)
+        return buf.array()
+    }
+
+    private fun buildServFail(queryPayload: ByteArray): ByteArray {
+        val out = queryPayload.copyOf()
+        if (out.size >= 4) {
+            out[2] = 0x81.toByte()
+            out[3] = 0x82.toByte() // SERVFAIL
+        }
+        return out
+    }
+
+    private fun patchTransactionId(response: ByteArray, txId: Int): ByteArray {
+        val copy = response.copyOf()
+        if (copy.size >= 2) {
+            copy[0] = ((txId ushr 8) and 0xFF).toByte()
+            copy[1] = (txId and 0xFF).toByte()
+        }
+        return copy
+    }
+
     private fun buildBlockedDnsResponse(
-        parsed: ParsedDnsPacket,
+        queryPayload: ByteArray,
+        parsed: ParsedDnsQuestion,
         useNxDomain: Boolean = false
     ): ByteArray {
-        val questionSection = parsed.dnsPayload.copyOfRange(12, parsed.questionEndOffset)
+        val questionSection = queryPayload.copyOfRange(12, parsed.questionEndOffset)
         val isA = parsed.queryType == 1
         val isAAAA = parsed.queryType == 28
         val includeAnswer = !useNxDomain && (isA || isAAAA)
@@ -480,24 +580,20 @@ class DnsFilterEngine(
         val answerLen = if (includeAnswer) (12 + if (isA) 4 else 16) else 0
         val buf = ByteBuffer.allocate(12 + questionSection.size + answerLen)
 
-        // Header
         buf.putShort(parsed.transactionId.toShort())
-        val flags = if (useNxDomain) 0x8183 else 0x8180 // QR=1, RD=1, RA=1, NXDOMAIN(3) or NOERROR(0)
+        val flags = if (useNxDomain) 0x8183 else 0x8180
         buf.putShort(flags.toShort())
-        buf.putShort(1) // QDCOUNT
-        buf.putShort(if (includeAnswer) 1 else 0) // ANCOUNT
-        buf.putShort(0) // NSCOUNT
-        buf.putShort(0) // ARCOUNT
-
-        // Question
+        buf.putShort(1)
+        buf.putShort(if (includeAnswer) 1 else 0)
+        buf.putShort(0)
+        buf.putShort(0)
         buf.put(questionSection)
 
-        // Answer: 0.0.0.0 or ::
         if (includeAnswer) {
-            buf.putShort(0xC00C.toShort()) // Pointer to QNAME at offset 12
+            buf.putShort(0xC00C.toShort())
             buf.putShort(parsed.queryType.toShort())
-            buf.putShort(1) // IN class
-            buf.putInt(60) // TTL 60s
+            buf.putShort(1)
+            buf.putInt(60)
             if (isA) {
                 buf.putShort(4)
                 buf.put(byteArrayOf(0, 0, 0, 0))
@@ -507,57 +603,6 @@ class DnsFilterEngine(
             }
         }
         return buf.array()
-    }
-
-    private fun buildIpv4UdpPacket(
-        srcIp: ByteArray,
-        dstIp: ByteArray,
-        srcPort: Int,
-        dstPort: Int,
-        payload: ByteArray
-    ): ByteArray {
-        val totalLen = 20 + 8 + payload.size
-        val out = ByteArray(totalLen)
-        val buf = ByteBuffer.wrap(out)
-
-        // IPv4 header
-        buf.put(0x45.toByte()) // Version 4, IHL 5 (20 bytes)
-        buf.put(0) // DSCP/ECN
-        buf.putShort(totalLen.toShort())
-        buf.putShort(0) // ID
-        buf.putShort(0x4000.toShort()) // Don't fragment
-        buf.put(64.toByte()) // TTL
-        buf.put(17.toByte()) // UDP
-        buf.putShort(0) // Checksum placeholder
-        buf.put(srcIp)
-        buf.put(dstIp)
-
-        val ipChecksum = computeIpv4Checksum(out, 20)
-        out[10] = ((ipChecksum ushr 8) and 0xFF).toByte()
-        out[11] = (ipChecksum and 0xFF).toByte()
-
-        // UDP header
-        buf.putShort(srcPort.toShort())
-        buf.putShort(dstPort.toShort())
-        buf.putShort((8 + payload.size).toShort())
-        buf.putShort(0) // Optional checksum for IPv4 UDP
-        buf.put(payload)
-
-        return out
-    }
-
-    private fun computeIpv4Checksum(header: ByteArray, len: Int): Int {
-        var sum = 0
-        var i = 0
-        while (i < len) {
-            val word = ((header[i].toInt() and 0xFF) shl 8) or (header[i + 1].toInt() and 0xFF)
-            sum += word
-            i += 2
-        }
-        while ((sum ushr 16) != 0) {
-            sum = (sum and 0xFFFF) + (sum ushr 16)
-        }
-        return sum.inv() and 0xFFFF
     }
 
     private fun normalizeDomain(raw: String): String? {

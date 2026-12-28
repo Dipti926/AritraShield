@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aritrashield.app.data.model.DualLaneMode
 import com.aritrashield.app.data.model.ThemeMode
@@ -23,6 +24,8 @@ class AritraShieldPreferences(private val context: Context) {
         val DUAL_LANE_ENABLED = booleanPreferencesKey("dual_lane_enabled")
         val DUAL_LANE_MODE = stringPreferencesKey("dual_lane_mode")
         val ENGINE_AUTO_START = booleanPreferencesKey("engine_auto_start")
+        val DNS_WHITELIST = stringSetPreferencesKey("dns_whitelist")
+        val DNS_BLACKLIST = stringSetPreferencesKey("dns_blacklist")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -51,6 +54,14 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.ENGINE_AUTO_START] ?: false
     }
 
+    val dnsWhitelist: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.DNS_WHITELIST] ?: emptySet()
+    }
+
+    val dnsBlacklist: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.DNS_BLACKLIST] ?: emptySet()
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -73,5 +84,23 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setEngineAutoStart(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ENGINE_AUTO_START] = enabled }
+    }
+
+    suspend fun setDnsDomainOverride(domain: String, blocked: Boolean) {
+        val normalized = domain.trim().lowercase().trimEnd('.')
+        if (normalized.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val white = (prefs[Keys.DNS_WHITELIST] ?: emptySet()).toMutableSet()
+            val black = (prefs[Keys.DNS_BLACKLIST] ?: emptySet()).toMutableSet()
+            if (blocked) {
+                white.remove(normalized)
+                black.add(normalized)
+            } else {
+                black.remove(normalized)
+                white.add(normalized)
+            }
+            prefs[Keys.DNS_WHITELIST] = white
+            prefs[Keys.DNS_BLACKLIST] = black
+        }
     }
 }

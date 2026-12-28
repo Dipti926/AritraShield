@@ -28,4 +28,7 @@ interface DnsLogDao {
 
     @Query("DELETE FROM dns_logs")
     suspend fun clearLogs()
+
+    @Query("DELETE FROM dns_logs WHERE id NOT IN (SELECT id FROM dns_logs ORDER BY timestamp DESC LIMIT :maxRows)")
+    suspend fun trimOldLogs(maxRows: Int = 2000)
 }

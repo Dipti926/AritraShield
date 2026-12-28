@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **AritraShield** are documented in this file.
+
+## [v2.1.0] — 2026-12-28
+
+### Fixed
+- **Websites not loading & severe slowdown:** Replaced the old DNS-only TUN loop (which serialized queries with 2.5 s blocking timeouts and inserted into Room on every packet) with a full-tunnel IPv4 VPN backed by the native `hev-socks5-tunnel` engine (lwIP userspace TCP/IP + UDP) and an in-process async SOCKS5 server.
+- **Real per-connection Wi-Fi + Mobile Data bonding:** Outbound TCP and UDP sockets are now protected via `VpnService.protect()` and bound directly to Wi-Fi or Mobile Data using `Network.bindSocket()`. Added automatic retry on the healthy lane if a connection fails (with a 20 s health penalty on the failing lane).
+- **Private DNS "couldn't connect" error:** Added fast connection-refused handling for DoT probes to the virtual DNS server (`10.111.222.2:853`) so Android's opportunistic Private DNS falls back cleanly without showing a no-internet warning.
+- **VPN network validation & metered status:** Added `setUnderlyingNetworks()` updates whenever Wi-Fi/Mobile Data lanes change, `setMetered(false)` (Android 10+), and `NET_CAPABILITY_NOT_VPN` on both `NetworkRequest` builders.
+- **Accurate per-lane speed & data usage:** Replaced `TrafficStats` (which double-counted traffic through the TUN interface) with exact per-lane proxy byte counters (`AtomicLong`).
+- **CLAT / IPv6-only mobile carrier compatibility:** `AAAA` queries now receive an immediate empty `NOERROR` response so apps stay on IPv4 inside the tunnel, preventing IPv6/DNS leaks and keeping both Wi-Fi and Mobile Data lanes bonded even on IPv6-only/464XLAT cellular networks.
+
+### Added
+- **Async DNS engine with caching & batched logging:** Added a 1024-entry, 30 s LRU DNS response cache, 1.5 s upstream timeouts (`1.1.1.1` / `8.8.8.8`) with fallback lane retry, non-blocking `Channel` log batching (~1 s flush), and automatic trimming to 2000 rows.
+- **Persisted DNS Whitelist / Blacklist:** User overrides in the AdBlocker tab are now persisted in DataStore and restored on startup.
+- **Multi-stream Speed Lab:** Speed test now probes available lanes in parallel (2 streams per lane) to measure real aggregate throughput.
+- **Native Tunnel Engine (`hev-socks5-tunnel`):** Vendored `hev-socks5-tunnel` (MIT) with NDK r29 build support for `arm64-v8a`, `armeabi-v7a`, and `x86_64` (16 KB page-size ready).
+
+### Changed
+- **Duolane-inspired balancing modes** (note: `duolaneapp/duolane-app` is closed-source; only its public README behavior and UX were referenced):
+  - **Smart Balance (Priority):** Weighted toward Wi-Fi (~3× more connections by default), scaled by link bandwidth.
+  - **Speed Boost (Max Speed):** Assigns each new connection to the least-busy lane, alternating on ties.
+  - **Failover (Backup):** Stays on Wi-Fi while healthy/validated and switches to Mobile Data on drop.
+
+### Known Limitations
+- A single TCP connection (one file download or one speed-test stream) uses one lane at a time; multi-connection workloads (browsing, streaming segments, parallel downloads) benefit from both lanes.
+- Using **strict** Private DNS hostname mode in Android Settings works through the tunnel but bypasses AritraShield's local DNS AdBlocker.
+
+## [v2.0.0] — 2026-12-28
+- Initial unified `VpnService`, `DualLaneNetworkManager`, and `DnsFilterEngine` wiring.
+
+## [v1.0.0] — 2026-12-28
+- Project setup, Material 3 Expressive 4-tab UI, Room DB, DataStore, and working Shizuku per-app firewall.

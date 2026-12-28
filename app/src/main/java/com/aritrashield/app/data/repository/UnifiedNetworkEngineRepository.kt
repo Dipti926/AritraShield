@@ -65,10 +65,13 @@ class UnifiedNetworkEngineRepository(
             val dualEnabled = preferences.dualLaneEnabled.first()
             val dualMode = preferences.dualLaneMode.first()
             val adBlockEnabled = preferences.adBlockEnabled.first()
+            val whitelist = preferences.dnsWhitelist.first()
+            val blacklist = preferences.dnsBlacklist.first()
 
             dualLaneManager.setEnabled(dualEnabled)
             dualLaneManager.setMode(dualMode)
             dnsFilterEngine.setEnabled(adBlockEnabled)
+            dnsFilterEngine.loadUserOverrides(whitelist, blacklist)
             dnsFilterEngine.loadCachedBlocklists()
         }
 
@@ -131,42 +134,71 @@ class UnifiedNetworkEngineRepository(
     }
 
     /**
-     * Performs a lightweight socket throughput probe bound through [DualLaneNetworkManager.bindSocket].
+     * Runs a multi-stream throughput probe across all available lanes (Wi-Fi + Cellular
+     * in parallel when Dual-Lane is enabled), measuring aggregate real-world speed.
      */
     override suspend fun runSpeedTest() = withContext(Dispatchers.IO) {
         if (dualLaneManager.dualLaneStats.value.isSpeedTestRunning) return@withContext
         dualLaneManager.setSpeedTestState(running = true)
 
-        val resultMbps = runCatching {
-            val socket = Socket()
-            val boundNet = dualLaneManager.bindSocket(socket)
-            try {
-                socket.connect(InetSocketAddress("speed.cloudflare.com", 80), 4000)
-                socket.soTimeout = 5000
-                val request = "GET /__down?bytes=2000000 HTTP/1.1\r\nHost: speed.cloudflare.com\r\nConnection: close\r\n\r\n"
-                val startNs = System.nanoTime()
-                socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
-                socket.getOutputStream().flush()
+        val resultMbps = try {
+            val wifi = dualLaneManager.getWifiNetwork()
+            val cell = dualLaneManager.getCellularNetwork()
+            val dualEnabled = dualLaneManager.dualLaneStats.value.enabled
 
-                val input: InputStream = socket.getInputStream()
-                val buf = ByteArray(16 * 1024)
-                var totalBytes = 0L
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    totalBytes += read
-                }
-                val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
-                round1((totalBytes * 8.0) / (elapsedSec * 1_000_000.0))
-            } finally {
-                dualLaneManager.releaseSocketTrack(boundNet)
-                runCatching { socket.close() }
+            val targets: List<android.net.Network?> = when {
+                dualEnabled && wifi != null && cell != null -> listOf(wifi, wifi, cell, cell)
+                wifi != null -> listOf(wifi, wifi)
+                cell != null -> listOf(cell, cell)
+                else -> listOf(null)
             }
-        }.getOrElse {
+
+            val totalBytes = java.util.concurrent.atomic.AtomicLong(0L)
+            val startNs = System.nanoTime()
+
+            val threads = targets.mapIndexed { idx, net ->
+                Thread({ runSingleProbe(net, totalBytes) }, "aritrashield-probe-$idx").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+            threads.forEach { t -> runCatching { t.join(10_000L) } }
+
+            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.05)
+            round1((totalBytes.get() * 8.0) / (elapsedSec * 1_000_000.0))
+        } catch (_: Exception) {
             0.0
         }
 
         dualLaneManager.setSpeedTestState(running = false, resultMbps = resultMbps)
+    }
+
+    private fun runSingleProbe(
+        network: android.net.Network?,
+        totalBytes: java.util.concurrent.atomic.AtomicLong
+    ) {
+        val socket = Socket()
+        try {
+            network?.bindSocket(socket)
+            socket.tcpNoDelay = true
+            socket.connect(InetSocketAddress("speed.cloudflare.com", 80), 4000)
+            socket.soTimeout = 5000
+            val request = "GET /__down?bytes=2000000 HTTP/1.1\r\nHost: speed.cloudflare.com\r\nConnection: close\r\n\r\n"
+            socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+            socket.getOutputStream().flush()
+
+            val input: InputStream = socket.getInputStream()
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                totalBytes.addAndGet(read.toLong())
+            }
+        } catch (_: Exception) {
+            // Best-effort probe on this lane
+        } finally {
+            runCatching { socket.close() }
+        }
     }
 
     override suspend fun setAdBlockEnabled(enabled: Boolean) {
@@ -176,6 +208,7 @@ class UnifiedNetworkEngineRepository(
 
     override suspend fun setDomainBlocked(domain: String, blocked: Boolean) {
         dnsFilterEngine.setDomainOverride(domain, blocked)
+        preferences.setDnsDomainOverride(domain, blocked)
         val reason = if (blocked) "Custom Blacklist" else "User Whitelist"
         database.dnsLogDao().updateDomainStatus(domain, blocked, reason)
     }

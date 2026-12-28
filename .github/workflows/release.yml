@@ -29,10 +29,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK
+      - name: Setup Android SDK & NDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -46,14 +46,27 @@ jobs:
       - name: Prepare versioned APK artifact
         id: apk
         run: |
-          VERSION="${GITHUB_REF_NAME:-v2.0.0}"
+          VERSION="${GITHUB_REF_NAME:-v2.1.0}"
           if [[ "$VERSION" != v* ]]; then
-            VERSION="v2.0.0"
+            VERSION="v2.1.0"
           fi
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/AritraShield-${VERSION}-debug.apk"
           cp app/build/outputs/apk/release/app-release.apk "dist/AritraShield-${VERSION}-release.apk"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract Release Notes from CHANGELOG
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          awk -v tag="## [$TAG]" '
+            index($0, tag) == 1 { flag=1; next }
+            flag && /^## \[/ { exit }
+            flag { print }
+          ' CHANGELOG.md > RELEASE_NOTES.md
+          if [ ! -s RELEASE_NOTES.md ]; then
+            echo "AritraShield ${TAG} release." > RELEASE_NOTES.md
+          fi
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
@@ -66,6 +79,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: AritraShield ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md
           generate_release_notes: true
           draft: false
           prerelease: false

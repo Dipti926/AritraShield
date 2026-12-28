@@ -8,9 +8,9 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class DualLaneMode(val label: String, val description: String) {
-    SMART_BALANCE("Smart Balance", "Dynamically steers streams across Wi-Fi & Cellular"),
-    SPEED_BOOST("Speed Boost", "Stripes parallel sockets across both lanes simultaneously"),
-    FAILOVER("Failover", "Seamless instant handoff on packet loss or drop")
+    SMART_BALANCE("Smart Balance", "Priority mode — Wi-Fi carries ~3× more connections, weighted by speed"),
+    SPEED_BOOST("Speed Boost", "Max speed — sends each new connection to the least-busy lane"),
+    FAILOVER("Failover", "Backup mode — stays on Wi-Fi, switches to Mobile Data on drop")
 }
 
 enum class EngineState {
