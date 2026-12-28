@@ -34,9 +34,27 @@ class AdBlockSettingsViewModel(
     val privateDnsHost: StateFlow<String> = preferences.privateDnsHost
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "dns.adguard-dns.com")
 
+    val showSpeedInStatusBar: StateFlow<Boolean> = preferences.showSpeedInStatusBar
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    val showLiveNotification: StateFlow<Boolean> = preferences.showLiveNotification
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     fun toggleAdBlock(enabled: Boolean) {
         viewModelScope.launch {
             engineRepository.setAdBlockEnabled(enabled)
+        }
+    }
+
+    fun setShowSpeedInStatusBar(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setShowSpeedInStatusBar(enabled)
+        }
+    }
+
+    fun setShowLiveNotification(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setShowLiveNotification(enabled)
         }
     }
 

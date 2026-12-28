@@ -33,7 +33,9 @@ data class SpeedMetrics(
     val wifiMbps: Double = 0.0,
     val cellularMbps: Double = 0.0,
     val uploadMbps: Double = 0.0,
-    val latencyMs: Int = 0
+    val latencyMs: Int = 0,
+    val bindingBoostMbps: Double = 0.0,
+    val bindingBoostPercent: Int = 0
 )
 
 data class NetworkInterfaceStats(
@@ -72,7 +74,12 @@ data class DualLaneStats(
         activeConnections = 0
     ),
     val isSpeedTestRunning: Boolean = false,
-    val lastTestResultMbps: Double? = null
+    val lastTestResultMbps: Double? = null,
+    val bindingBoostMbps: Double = 0.0,
+    val bindingBoostPercent: Int = 0,
+    val peakCombinedMbps: Double = 0.0,
+    val peakBoostMbps: Double = 0.0,
+    val dualActiveSeconds: Long = 0L
 )
 
 enum class AppFirewallMode(val label: String, val shortLabel: String) {
@@ -100,5 +107,8 @@ data class AdBlockStats(
     val enabled: Boolean = true,
     val blockedToday: Long = 0,
     val allowedToday: Long = 0,
-    val activeDomainsCount: Long = 0
+    val activeDomainsCount: Long = 0,
+    val blockedLast24h: Long = 0,
+    val allowedLast24h: Long = 0,
+    val sessionStartMs: Long = 0L
 )

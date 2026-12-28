@@ -418,14 +418,14 @@ func (s *Scheduler) Tick(dt time.Duration) {
 				if sl.peak[f] == 0 {
 					sl.peak[f] = r
 				} else {
-					// Fast ramp-up in aggressive speed mode so the faster link dominates immediately.
+					// Near-dynamic ramp-up in aggressive speed mode so the faster link dominates immediately.
 					tau := 2.0
 					if s.aggressiveSpeed {
-						tau = 0.8
+						tau = 0.5
 					}
 					if r < sl.peak[f] {
 						if s.aggressiveSpeed {
-							tau = 8.0
+							tau = 5.0
 						} else {
 							tau = 30
 						}
@@ -486,7 +486,7 @@ func (s *Scheduler) Tick(dt time.Duration) {
 		}
 		activeFloor := MinWeight
 		if s.aggressiveSpeed {
-			activeFloor = 0.12
+			activeFloor = 0.10
 		}
 		for _, sl := range s.slots {
 			if !sl.present || sl.ip(f) == nil {
@@ -610,7 +610,7 @@ func (s *Scheduler) AcquireDest(f Family, skip map[string]struct{}, dest string)
 	bestScore, bestSib := math.Inf(1), 0
 	sibFloor := MinWeight
 	if s.aggressiveSpeed {
-		sibFloor = 0.12
+		sibFloor = 0.10
 	}
 	for i := range pool {
 		sl := pool[(start+i)%len(pool)]

@@ -14,9 +14,11 @@ var probeTargets = [2][]string{
 }
 
 const (
-	probeTimeout   = 1500 * time.Millisecond
-	probeEveryUp   = 6 * time.Second
-	probeEveryDown = 2 * time.Second
+	probeTimeout       = 1500 * time.Millisecond
+	probeEveryUp       = 6 * time.Second
+	probeEveryUpIdle   = 25 * time.Second
+	probeEveryDown     = 2 * time.Second
+	probeEveryDownIdle = 10 * time.Second
 )
 
 func probe(sl *Slot, f Family) (bool, int64) {
@@ -49,7 +51,8 @@ type probeJob struct {
 }
 
 // RunProbes checks every adapter's internet access and live latency per address family: new ones
-// immediately, healthy ones every 6 s, dead ones every 2 s so they rejoin quickly.
+// immediately, healthy ones every 6 s while active (25 s idle to save battery), and dead ones
+// every 2 s while active (10 s idle) so they rejoin quickly.
 func (s *Scheduler) RunProbes(stop <-chan struct{}) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -74,6 +77,7 @@ func (s *Scheduler) probeDue() []probeJob {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
+	idle := !s.hasActiveTrafficLocked()
 	var due []probeJob
 	for _, sl := range s.slots {
 		if !sl.present {
@@ -84,11 +88,17 @@ func (s *Scheduler) probeDue() []probeJob {
 				continue
 			}
 			every := probeEveryUp
+			if idle {
+				every = probeEveryUpIdle
+			}
 			switch sl.state[f] {
 			case stateUnknown:
 				every = 0
 			case stateDown:
 				every = probeEveryDown
+				if idle {
+					every = probeEveryDownIdle
+				}
 			}
 			if now.Sub(sl.lastProbe[f]) >= every {
 				sl.lastProbe[f] = now
@@ -98,4 +108,21 @@ func (s *Scheduler) probeDue() []probeJob {
 		}
 	}
 	return due
+}
+
+// hasActiveTrafficLocked reports whether any present slot has open flows or recent throughput.
+// Caller holds s.mu.
+func (s *Scheduler) hasActiveTrafficLocked() bool {
+	for _, sl := range s.slots {
+		if !sl.present {
+			continue
+		}
+		if sl.active.Load() > 0 {
+			return true
+		}
+		if sl.rateIn[Fam4]+sl.rateOut[Fam4]+sl.rateIn[Fam6]+sl.rateOut[Fam6] >= 1024 {
+			return true
+		}
+	}
+	return false
 }

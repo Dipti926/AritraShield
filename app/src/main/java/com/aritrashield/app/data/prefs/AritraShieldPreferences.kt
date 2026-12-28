@@ -28,6 +28,8 @@ class AritraShieldPreferences(private val context: Context) {
         val DNS_BLACKLIST = stringSetPreferencesKey("dns_blacklist")
         val PRIVATE_DNS_ENABLED = booleanPreferencesKey("private_dns_enabled")
         val PRIVATE_DNS_HOST = stringPreferencesKey("private_dns_host")
+        val SHOW_SPEED_IN_STATUS_BAR = booleanPreferencesKey("show_speed_in_status_bar")
+        val SHOW_LIVE_NOTIFICATION = booleanPreferencesKey("show_live_notification")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -72,6 +74,14 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.PRIVATE_DNS_HOST] ?: "dns.adguard-dns.com"
     }
 
+    val showSpeedInStatusBar: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SHOW_SPEED_IN_STATUS_BAR] ?: true
+    }
+
+    val showLiveNotification: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SHOW_LIVE_NOTIFICATION] ?: true
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -101,6 +111,14 @@ class AritraShieldPreferences(private val context: Context) {
             it[Keys.PRIVATE_DNS_ENABLED] = enabled
             it[Keys.PRIVATE_DNS_HOST] = host.trim().lowercase().ifBlank { "dns.adguard-dns.com" }
         }
+    }
+
+    suspend fun setShowSpeedInStatusBar(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_SPEED_IN_STATUS_BAR] = enabled }
+    }
+
+    suspend fun setShowLiveNotification(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_LIVE_NOTIFICATION] = enabled }
     }
 
     suspend fun setDnsDomainOverride(domain: String, blocked: Boolean) {

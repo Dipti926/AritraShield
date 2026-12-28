@@ -65,10 +65,17 @@ class DualLaneNetworkManager(context: Context) {
 
     private val connectivityManager =
         context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val powerManager =
+        context.applicationContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sampleJob: Job? = null
     private var isMonitoring = false
+
+    private var peakCombinedMbps = 0.0
+    private var peakBoostMbps = 0.0
+    private var dualActiveMs = 0L
+    private var lastSampleMs = 0L
 
     private val lock = Any()
     private val links = LinkedHashMap<Network, Pair<Int, LinkProperties?>>()
@@ -308,15 +315,22 @@ class DualLaneNetworkManager(context: Context) {
 
     private fun startSamplingLoop() {
         sampleJob?.cancel()
+        lastSampleMs = System.currentTimeMillis()
         sampleJob = scope.launch {
             while (isActive && isMonitoring) {
-                delay(1000)
+                // Slow polling drastically when screen is off to minimize battery drain.
+                val interactive = runCatching { powerManager.isInteractive }.getOrDefault(true)
+                delay(if (interactive) 1000L else 4000L)
                 updateStatsFromEngine(currentTracked())
             }
         }
     }
 
     private fun updateStatsFromEngine(tracked: List<TrackedLink>) {
+        val nowMs = System.currentTimeMillis()
+        val dtMs = if (lastSampleMs > 0L) (nowMs - lastSampleMs).coerceIn(0L, 10_000L) else 0L
+        lastSampleMs = nowMs
+
         val json = runCatching { netmerge.Netmerge.stats() }.getOrNull().orEmpty()
         val engineMap = HashMap<String, JSONObject>()
         if (json.isNotBlank()) {
@@ -362,19 +376,45 @@ class DualLaneNetworkManager(context: Context) {
             weightPercent = cellWeightPct
         )
 
+        val combinedDown = wifiDownMbps + cellDownMbps
+        val singleMaxDown = maxOf(wifiDownMbps, cellDownMbps)
+        val bothActive = wifiDownMbps > 0.1 && cellDownMbps > 0.1
+        val boostMbps = if (bothActive) (combinedDown - singleMaxDown).coerceAtLeast(0.0) else 0.0
+        val boostPct = if (bothActive && singleMaxDown > 0.25) {
+            ((boostMbps / singleMaxDown) * 100.0).roundToInt().coerceIn(0, 100)
+        } else {
+            0
+        }
+
+        if (bothActive && _dualLaneStats.value.enabled) {
+            dualActiveMs += dtMs
+        }
+        if (combinedDown > peakCombinedMbps) peakCombinedMbps = combinedDown
+        if (boostMbps > peakBoostMbps) peakBoostMbps = boostMbps
+
         val bestRtt = listOf(wifiStats.rttMs, cellStats.rttMs).filter { it > 0 }.minOrNull()
             ?: estimateLatencyMs(wifiStats.probeStatus, cellStats.probeStatus)
 
         _speedMetrics.value = SpeedMetrics(
-            combinedMbps = round1(wifiDownMbps + cellDownMbps),
+            combinedMbps = round1(combinedDown),
             wifiMbps = round1(wifiDownMbps),
             cellularMbps = round1(cellDownMbps),
             uploadMbps = round1(wifiUpMbps + cellUpMbps),
-            latencyMs = bestRtt
+            latencyMs = bestRtt,
+            bindingBoostMbps = round1(boostMbps),
+            bindingBoostPercent = boostPct
         )
 
         _dualLaneStats.update {
-            it.copy(wifi = wifiStats, cellular = cellStats)
+            it.copy(
+                wifi = wifiStats,
+                cellular = cellStats,
+                bindingBoostMbps = round1(boostMbps),
+                bindingBoostPercent = boostPct,
+                peakCombinedMbps = round1(peakCombinedMbps),
+                peakBoostMbps = round1(peakBoostMbps),
+                dualActiveSeconds = dualActiveMs / 1000L
+            )
         }
     }
 

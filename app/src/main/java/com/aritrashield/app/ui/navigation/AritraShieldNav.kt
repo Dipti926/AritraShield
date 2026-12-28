@@ -80,6 +80,8 @@ fun AritraShieldRoot(
     val dynamicColor by adBlockViewModel.dynamicColor.collectAsStateWithLifecycle()
     val privateDnsEnabled by adBlockViewModel.privateDnsEnabled.collectAsStateWithLifecycle()
     val privateDnsHost by adBlockViewModel.privateDnsHost.collectAsStateWithLifecycle()
+    val showSpeedInStatusBar by adBlockViewModel.showSpeedInStatusBar.collectAsStateWithLifecycle()
+    val showLiveNotification by adBlockViewModel.showLiveNotification.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(feedbackMessage) {
@@ -211,7 +213,11 @@ fun AritraShieldRoot(
                         scope.launch {
                             snackbarHostState.showSnackbar("Syncing remote blocklists…")
                         }
-                    }
+                    },
+                    showSpeedInStatusBar = showSpeedInStatusBar,
+                    showLiveNotification = showLiveNotification,
+                    onToggleSpeedInStatusBar = adBlockViewModel::setShowSpeedInStatusBar,
+                    onToggleLiveNotification = adBlockViewModel::setShowLiveNotification
                 )
             }
         }

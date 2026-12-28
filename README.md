@@ -20,7 +20,7 @@
   <a href="https://github.com/Dipti926"><img src="https://img.shields.io/badge/Owner-Dipti926-38bdf8?style=flat-square&logo=github&logoColor=white" alt="Owner Dipti926" /></a>
 </p>
 
-**[🌐 Landing Page](https://dipti926.github.io/AritraShield/)** · **[⬇️ Download v2.4.0 Release APK](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-release.apk)** · **[🐞 Debug APK](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-debug.apk)** · **[📋 Changelog](CHANGELOG.md)** · **[✉️ Report Bug / Contact](https://github.com/Dipti926/AritraShield/issues)**
+**[🌐 Landing Page](https://dipti926.github.io/AritraShield/)** · **[⬇️ Download v2.5.0 Release APK](https://github.com/Dipti926/AritraShield/releases/download/v2.5.0/AritraShield-v2.5.0-release.apk)** · **[🐞 Debug APK](https://github.com/Dipti926/AritraShield/releases/download/v2.5.0/AritraShield-v2.5.0-debug.apk)** · **[📋 Changelog](CHANGELOG.md)** · **[✉️ Report Bug / Contact](https://github.com/Dipti926/AritraShield/issues)**
 
 </div>
 
@@ -76,8 +76,8 @@ AritraShield brings three flagship networking & privacy tools together on Androi
 
 | Build | File | Notes |
 | :--- | :--- | :--- |
-| **Release** *(Recommended)* | [`AritraShield-v2.4.0-release.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-release.apk) | Optimized production build (~22.2 MB) |
-| **Debug** | [`AritraShield-v2.4.0-debug.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.4.0/AritraShield-v2.4.0-debug.apk) | Debuggable build, same signing key (~29.4 MB) |
+| **Release** *(Recommended)* | [`AritraShield-v2.5.0-release.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.5.0/AritraShield-v2.5.0-release.apk) | Optimized production build (~22.2 MB) |
+| **Debug** | [`AritraShield-v2.5.0-debug.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.5.0/AritraShield-v2.5.0-debug.apk) | Debuggable build, same signing key (~29.4 MB) |
 
 > **Tip on Speed Tests:** Multi-connection benchmarks (**Fast.com**, **Ookla Speedtest Multi**) accurately measure bonded dual-lane throughput. Google Search's embedded single-stream speed test widget (`M-Lab`) can error when traffic splits across two different public IPs/families — switch to **Failover** mode if testing specifically with Google's widget.
 
@@ -133,6 +133,7 @@ export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
 - [x] **`v2.2.0`** — 3-state NetCordon-style Shizuku firewall (**Allow** / **Soft Allow** / **Block**).
 - [x] **`v2.3.0`** — MIT [`net-merge`](https://github.com/net-merge/android) Go bonding engine (`gVisor` + `tun2socks` + `android_setsocknetwork()`).
 - [x] **`v2.4.0`** — Instant speed + RTT-aware traffic allocation, live latency readout, native Go UDP:53 DNS AdBlocker & Shizuku System Private DNS.
+- [x] **`v2.5.0`** — AdBlock Performance (24h blocked count, block rate %, session timer), Status Bar speed indicator, live notification settings, real-time Network Binding Gain card, and idle-aware battery optimizations.
 
 ---
 

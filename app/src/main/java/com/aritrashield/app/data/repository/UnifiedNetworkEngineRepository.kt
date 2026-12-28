@@ -82,11 +82,13 @@ class UnifiedNetworkEngineRepository(
             }
         }
 
-        // Drain native Go in-tunnel DNS logs into Room in batches (~1.5s interval)
+        // Drain native Go in-tunnel DNS logs into Room in batches (battery-friendly when screen off)
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         scope.launch {
             var tick = 0
             while (true) {
-                kotlinx.coroutines.delay(1500)
+                val interactive = runCatching { powerManager.isInteractive }.getOrDefault(true)
+                kotlinx.coroutines.delay(if (interactive) 1500L else 6000L)
                 val raw = runCatching { netmerge.Netmerge.drainDnsLogs() }.getOrNull()
                 if (!raw.isNullOrBlank() && raw != "[]") {
                     runCatching {
@@ -118,8 +120,9 @@ class UnifiedNetworkEngineRepository(
             }
         }
 
+        val last24hSinceMs = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
         scope.launch {
-            combine(
+            val baseStatsFlow = combine(
                 preferences.adBlockEnabled,
                 database.dnsLogDao().observeBlockedCount(),
                 database.dnsLogDao().observeAllowedCount(),
@@ -133,6 +136,18 @@ class UnifiedNetworkEngineRepository(
                     blockedToday = maxOf(blocked, runCatching { netmerge.Netmerge.getBlockedCount() }.getOrDefault(0L)),
                     allowedToday = maxOf(allowed, runCatching { netmerge.Netmerge.getAllowedCount() }.getOrDefault(0L)),
                     activeDomainsCount = maxOf(dbDomains, memoryDomains)
+                )
+            }
+            combine(
+                baseStatsFlow,
+                database.dnsLogDao().observeBlockedSince(last24hSinceMs),
+                database.dnsLogDao().observeAllowedSince(last24hSinceMs),
+                AritraShieldVpnService.sessionStartMs
+            ) { base, blocked24h, allowed24h, sessionStart ->
+                base.copy(
+                    blockedLast24h = maxOf(blocked24h, 0L),
+                    allowedLast24h = maxOf(allowed24h, 0L),
+                    sessionStartMs = if (base.enabled) sessionStart else 0L
                 )
             }.collect { stats ->
                 _adBlockStats.value = stats

@@ -29,14 +29,18 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -47,13 +51,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +72,7 @@ import com.aritrashield.app.data.model.ThemeMode
 import com.aritrashield.app.firewall.ShizukuDiagnostics
 import com.aritrashield.app.ui.components.ExpressiveSectionHeader
 import com.aritrashield.app.ui.components.StatusPill
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -89,6 +97,10 @@ fun AdBlockSettingsScreen(
     privateDnsHost: String = "dns.adguard-dns.com",
     onApplyPrivateDns: (Boolean, String) -> Unit = { _, _ -> },
     onSyncBlocklists: () -> Unit = {},
+    showSpeedInStatusBar: Boolean = true,
+    showLiveNotification: Boolean = true,
+    onToggleSpeedInStatusBar: (Boolean) -> Unit = {},
+    onToggleLiveNotification: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -96,6 +108,19 @@ fun AdBlockSettingsScreen(
     var newListName by remember { mutableStateOf("") }
     var newListUrl by remember { mutableStateOf("") }
     var dnsHostDraft by remember(privateDnsHost) { mutableStateOf(privateDnsHost) }
+    var elapsedSessionSec by remember { mutableLongStateOf(0L) }
+
+    // Ticks only while this screen is visible — zero background CPU/battery drain.
+    LaunchedEffect(adBlockStats.sessionStartMs, adBlockStats.enabled) {
+        if (!adBlockStats.enabled || adBlockStats.sessionStartMs <= 0L) {
+            elapsedSessionSec = 0L
+        } else {
+            while (true) {
+                elapsedSessionSec = ((System.currentTimeMillis() - adBlockStats.sessionStartMs) / 1000L).coerceAtLeast(0L)
+                delay(1000L)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -279,6 +304,156 @@ fun AdBlockSettingsScreen(
             }
         }
 
+        // AdBlocker Effectiveness & Session Timer Card
+        item {
+            val total24h = adBlockStats.blockedLast24h + adBlockStats.allowedLast24h
+            val blockRatePct = if (total24h > 0L) {
+                (adBlockStats.blockedLast24h.toFloat() / total24h.toFloat()) * 100f
+            } else {
+                0f
+            }
+            val ratingLabel = when {
+                !adBlockStats.enabled && !privateDnsEnabled -> "Paused"
+                privateDnsEnabled && adBlockStats.enabled -> "Hybrid · Active"
+                blockRatePct >= 15f -> "High Protection"
+                blockRatePct >= 5f -> "Active Blocking"
+                else -> "Monitoring"
+            }
+            val sessionTimerText = if (adBlockStats.enabled && adBlockStats.sessionStartMs > 0L) {
+                val h = elapsedSessionSec / 3600
+                val m = (elapsedSessionSec % 3600) / 60
+                val s = elapsedSessionSec % 60
+                String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+            } else {
+                "00:00:00"
+            }
+
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "AdBlock Performance",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (adBlockStats.enabled || privateDnsEnabled) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+                        ) {
+                            Text(
+                                text = ratingLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (adBlockStats.enabled || privateDnsEnabled) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "Blocked (Last 24h)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = NumberFormat.getNumberInstance(Locale.US).format(adBlockStats.blockedLast24h),
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "Current Session",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = sessionTimerText,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "24h Block Rate",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = String.format(Locale.US, "%.1f%% (%d / %d queries)", blockRatePct, adBlockStats.blockedLast24h, total24h),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (blockRatePct / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape),
+                            strokeCap = StrokeCap.Round
+                        )
+                    }
+                    if (privateDnsEnabled) {
+                        Text(
+                            text = "Note: Shizuku Private DNS ($privateDnsHost) also blocks encrypted DoT ads outside the VPN log count.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         // Live DNS Query Log Viewer
         item {
             Row(
@@ -354,6 +529,87 @@ fun AdBlockSettingsScreen(
                 onToggle = { onToggleBlocklist(list, it) },
                 onDelete = { onDeleteBlocklist(list) }
             )
+        }
+
+        // Notifications & Status Bar Speed Settings
+        item {
+            ExpressiveSectionHeader(
+                title = "Status Bar & Notification",
+                subtitle = "Real-time speed readout (pauses automatically when screen is off)"
+            )
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text("Show Speed in Status Bar", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Compact live Kb/Mb indicator icon",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = showSpeedInStatusBar,
+                            onCheckedChange = onToggleSpeedInStatusBar
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text("Live Speed Notification", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Show combined Mbps, boost gain & 24h ads blocked",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = showLiveNotification,
+                            onCheckedChange = onToggleLiveNotification
+                        )
+                    }
+                }
+            }
         }
 
         // Appearance / Theme Switcher

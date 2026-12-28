@@ -17,6 +17,12 @@ interface DnsLogDao {
     @Query("SELECT COUNT(*) FROM dns_logs WHERE isBlocked = 0")
     fun observeAllowedCount(): Flow<Long>
 
+    @Query("SELECT COUNT(*) FROM dns_logs WHERE isBlocked = 1 AND timestamp >= :sinceMs")
+    fun observeBlockedSince(sinceMs: Long): Flow<Long>
+
+    @Query("SELECT COUNT(*) FROM dns_logs WHERE isBlocked = 0 AND timestamp >= :sinceMs")
+    fun observeAllowedSince(sinceMs: Long): Flow<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: DnsLogEntity)
 

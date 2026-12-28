@@ -57,15 +57,24 @@ class AritraShieldVpnService : VpnService() {
 
         private val _engineState = MutableStateFlow(EngineState.STOPPED)
         val engineState: StateFlow<EngineState> = _engineState.asStateFlow()
+
+        private val _sessionStartMs = MutableStateFlow(0L)
+        val sessionStartMs: StateFlow<Long> = _sessionStartMs.asStateFlow()
     }
 
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private val powerManager by lazy { getSystemService(android.os.PowerManager::class.java) }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
 
     private var tun: ParcelFileDescriptor? = null
     private var notificationJob: Job? = null
+    private var prefsObserverJob: Job? = null
     private var establishScheduled = false
+    private var lastNotificationKey: String? = null
+
+    @Volatile private var showSpeedInStatusBar: Boolean = true
+    @Volatile private var showLiveNotification: Boolean = true
 
     private val app: AritraShieldApp
         get() = application as AritraShieldApp
@@ -244,6 +253,7 @@ class AritraShieldVpnService : VpnService() {
             return
         }
 
+        _sessionStartMs.value = System.currentTimeMillis()
         _engineState.value = EngineState.RUNNING
         startNotificationUpdater()
         serviceScope.launch {
@@ -266,6 +276,10 @@ class AritraShieldVpnService : VpnService() {
 
         notificationJob?.cancel()
         notificationJob = null
+        prefsObserverJob?.cancel()
+        prefsObserverJob = null
+        lastNotificationKey = null
+        StatusBarSpeedIcon.clearCache()
 
         app.dualLaneNetworkManager.onNetworksChanged = null
         app.dualLaneNetworkManager.stopMonitoring()
@@ -275,6 +289,7 @@ class AritraShieldVpnService : VpnService() {
         runCatching { tun?.close() }
         tun = null
 
+        _sessionStartMs.value = 0L
         stopForeground(STOP_FOREGROUND_REMOVE)
         _engineState.value = EngineState.STOPPED
         Log.i(TAG, "AritraShield Dual-Lane Engine stopped")
@@ -282,30 +297,77 @@ class AritraShieldVpnService : VpnService() {
 
     private fun startNotificationUpdater() {
         notificationJob?.cancel()
+        prefsObserverJob?.cancel()
+
+        prefsObserverJob = serviceScope.launch {
+            launch {
+                app.preferences.showSpeedInStatusBar.collect { showSpeedInStatusBar = it }
+            }
+            launch {
+                app.preferences.showLiveNotification.collect {
+                    showLiveNotification = it
+                    lastNotificationKey = null
+                }
+            }
+        }
+
         val manager = getSystemService(NotificationManager::class.java)
         notificationJob = serviceScope.launch {
             while (isActive && _engineState.value == EngineState.RUNNING) {
+                val interactive = runCatching { powerManager?.isInteractive ?: true }.getOrDefault(true)
+                if (!interactive) {
+                    // Screen is off: skip IPC notification churn & bitmap rendering to save battery.
+                    delay(4000)
+                    continue
+                }
+
+                if (!showLiveNotification) {
+                    val key = "minimal|${showSpeedInStatusBar}"
+                    if (key != lastNotificationKey) {
+                        lastNotificationKey = key
+                        val speed = if (showSpeedInStatusBar) {
+                            app.dualLaneNetworkManager.speedMetrics.value.combinedMbps
+                        } else null
+                        manager?.notify(
+                            NOTIFICATION_ID,
+                            buildNotification(
+                                text = "Protection & bonding active (quiet mode)",
+                                title = "AritraShield Active",
+                                statusBarMbps = speed
+                            )
+                        )
+                    }
+                    delay(3000)
+                    continue
+                }
+
                 val dl = app.dualLaneNetworkManager.dualLaneStats.value
-                val speed = app.dualLaneNetworkManager.speedMetrics.value.combinedMbps
+                val metrics = app.dualLaneNetworkManager.speedMetrics.value
+                val speed = metrics.combinedMbps
                 val speedText = String.format(Locale.US, "%.1f Mbps", speed)
-                val wifiPart = if (dl.wifi.isConnected) {
-                    "Wi-Fi ${dl.wifi.weightPercent}% (${dl.wifi.probeStatus})"
-                } else {
-                    "Wi-Fi off"
-                }
-                val cellPart = if (dl.cellular.isConnected) {
-                    "Mobile ${dl.cellular.weightPercent}% (${dl.cellular.probeStatus})"
-                } else {
-                    "Mobile off"
-                }
-                manager?.notify(
-                    NOTIFICATION_ID,
-                    buildNotification(
-                        text = "$wifiPart · $cellPart",
-                        title = "AritraShield Active · $speedText"
+                val boostPart = if (metrics.bindingBoostMbps >= 0.2) {
+                    String.format(Locale.US, " (+%.1f boost)", metrics.bindingBoostMbps)
+                } else ""
+                val blocked = app.engineRepository.adBlockStats.value.blockedLast24h
+                val wifiPart = if (dl.wifi.isConnected) "Wi-Fi ${dl.wifi.weightPercent}%" else "Wi-Fi off"
+                val cellPart = if (dl.cellular.isConnected) "5G/4G ${dl.cellular.weightPercent}%" else "Mobile off"
+                val title = "AritraShield · $speedText$boostPart"
+                val text = "$wifiPart · $cellPart · $blocked ads blocked (24h)"
+                val iconKey = if (showSpeedInStatusBar) StatusBarSpeedIcon.formatPair(speed).let { "${it.first}${it.second}" } else "lock"
+                val key = "$title|$text|$iconKey"
+
+                if (key != lastNotificationKey) {
+                    lastNotificationKey = key
+                    manager?.notify(
+                        NOTIFICATION_ID,
+                        buildNotification(
+                            text = text,
+                            title = title,
+                            statusBarMbps = if (showSpeedInStatusBar) speed else null
+                        )
                     )
-                )
-                delay(1500)
+                }
+                delay(2000)
             }
         }
     }
@@ -332,7 +394,8 @@ class AritraShieldVpnService : VpnService() {
 
     private fun buildNotification(
         text: String,
-        title: String = "AritraShield Dual-Lane"
+        title: String = "AritraShield Dual-Lane",
+        statusBarMbps: Double? = null
     ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -353,16 +416,23 @@ class AritraShieldVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openPending)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPending)
-            .build()
+
+        if (statusBarMbps != null) {
+            builder.setSmallIcon(StatusBarSpeedIcon.getIcon(statusBarMbps))
+        } else {
+            builder.setSmallIcon(android.R.drawable.ic_lock_lock)
+        }
+
+        return builder.build()
     }
 
     private fun createNotificationChannel() {

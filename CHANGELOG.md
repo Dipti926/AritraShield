@@ -2,6 +2,36 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.5.0] — 2026-12-28
+
+### Added (AdBlock Performance, Status Bar Speed & Binding Boost Metrics)
+- **AdBlock Performance & Session Timer (`AdBlock` tab):**
+  - Displays **Blocked (Last 24h)** count directly from Room (`DnsLogDao.observeBlockedSince`).
+  - Displays **24h Block Rate %** with rounded progress bar and live protection rating badge (*High Protection*, *Active Blocking*, *Hybrid · Active*, *Monitoring*, *Paused*).
+  - Displays a live **Current Session Timer (`HH:MM:SS`)** that ticks only while the screen is visible (zero background wakeups/battery drain).
+  - Notes when Shizuku System Private DNS is also blocking encrypted DoT queries outside the VPN log count.
+- **Status Bar Speed & Live Notification Settings (`AdBlock` → *Status Bar & Notification*):**
+  - **Show Speed in Status Bar:** renders a crisp, cached monochrome `Kb`/`Mb` speed badge (`StatusBarSpeedIcon.kt`) in the Android status bar small icon with zero unnecessary Bitmap allocations.
+  - **Live Speed Notification:** shows combined Mbps, real-time `+Mbps` dual-lane boost gain, Wi-Fi/Mobile traffic weights, and 24h ads blocked count. Toggle off for quiet mode.
+- **Real-Time Network Binding Gain (`Booster` & `Home` tabs):**
+  - New **Network Binding Gain** card on the **Booster** tab showing live extra throughput gained from running Wi-Fi + Mobile Data simultaneously (`+X.X Mbps` / `+XX% faster`), **Peak Combined**, **Peak Boost**, and **Dual-Active** duration.
+  - Compact **`+X.X boost`** pill on the **Home** Live Dual-Connection card whenever both lanes actively carry traffic.
+
+### Improved (Battery Efficiency & Near-Dynamic Traffic Allocation)
+- **Near-dynamic Go scheduler (`golib/internal/engine/sched.go`):**
+  - Tightened `aggressiveSpeed` EWMA adaptation from `0.8 s / 8.0 s` → **`0.5 s / 5.0 s`** and lowered weight floor from `0.12` → **`0.10`** so the faster link immediately carries **~90%** of new flows without stutter.
+- **Idle-aware probing (`golib/internal/engine/probe.go`):**
+  - Keeps fast `6 s` RTT checks while active traffic flows, and automatically relaxes to **`25 s`** when idle (dead links `2 s` active / `10 s` idle) to let mobile radios sleep cleanly.
+- **Screen-aware Android background work:**
+  - `AritraShieldVpnService` pauses notification IPC & bitmap updates completely while the screen is off and skips redundant updates when the readout hasn't changed.
+  - `DualLaneNetworkManager` slows stats sampling from `1 s` → `4 s` when screen is off.
+  - `UnifiedNetworkEngineRepository` slows DNS log batch draining from `1.5 s` → `6 s` when screen is off.
+
+### Kept & Verified
+- Native Go DNS AdBlocker + Shizuku System Private DNS hybrid protection.
+- 3-state **NetCordon-style Shizuku Firewall** (**Allow** / **Soft Allow** / **Block**).
+- Persistent signing keystore (`SHA-256: AD:93:6F:F6:DC:D8:09:28:CF:5B:38:DF:F7:DC:DE:61:D8:24:7D:E2:7F:19:9D:26:68:77:BD:5F:C6:2D:8F:1D`) — installs directly over `v2.1.1` / `v2.2.0` / `v2.3.0` / `v2.4.0`.
+
 ## [v2.4.0] — 2026-12-28
 
 ### Improved (Instant Speed & Latency-Aware Allocation)
