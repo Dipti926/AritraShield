@@ -95,3 +95,50 @@ func TestWrapPacketConnSyntheticBlock(t *testing.T) {
 		t.Fatalf("expected blockedCount=1, got %d", f.BlockedCount())
 	}
 }
+
+func TestCacheAndDeadlineSurvival(t *testing.T) {
+	f := New()
+	f.SetEnabled(false)
+
+	q := makeDnsQuery(0x2222, "example.com", 1)
+	pq, ok := parseQuery(q)
+	if !ok {
+		t.Fatal("failed to parse query")
+	}
+	// Synthesize a valid NOERROR A response with TTL=60s
+	resp := buildBlockedResponse(q, pq)
+	f.putCached(pq.domain, pq.qtype, resp)
+
+	// Hit cache with a different txID
+	cached, hit := f.getCached("example.com", 1, 0xABCD)
+	if !hit {
+		t.Fatal("expected cache hit")
+	}
+	if got := binary.BigEndian.Uint16(cached[0:2]); got != 0xABCD {
+		t.Fatalf("expected rewritten txID 0xABCD, got %x", got)
+	}
+	if f.CacheHits() != 1 {
+		t.Fatalf("expected cacheHits=1, got %d", f.CacheHits())
+	}
+
+	// Ensure a ReadFrom deadline timeout does NOT kill subsequent reads!
+	wrapped := WrapPacketConnWithFailover(nil, f, nil, false)
+	defer wrapped.Close()
+	_ = wrapped.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+	buf := make([]byte, 512)
+	if _, _, err := wrapped.ReadFrom(buf); err == nil {
+		t.Fatal("expected timeout error")
+	}
+	_ = wrapped.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := wrapped.WriteTo(makeDnsQuery(0x3333, "example.com", 1), &net.UDPAddr{IP: net.ParseIP("1.1.1.1"), Port: 53}); err != nil {
+		t.Fatalf("WriteTo after timeout failed: %v", err)
+	}
+	n, _, err := wrapped.ReadFrom(buf)
+	if err != nil || n < 12 {
+		t.Fatalf("expected cached response after prior timeout, got n=%d err=%v", n, err)
+	}
+	if got := binary.BigEndian.Uint16(buf[0:2]); got != 0x3333 {
+		t.Fatalf("expected txID 0x3333, got %x", got)
+	}
+}
+

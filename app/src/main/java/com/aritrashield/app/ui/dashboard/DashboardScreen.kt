@@ -270,13 +270,25 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val combinedHero = if (speedMetrics.combinedDownBps >= 100_000.0 / 8.0) {
+                            String.format(Locale.US, "%.1f", speedMetrics.combinedMbps)
+                        } else if (speedMetrics.combinedDownBps >= 1024.0) {
+                            String.format(Locale.US, "%.0f", speedMetrics.combinedDownBps / 1024.0)
+                        } else {
+                            String.format(Locale.US, "%.1f", speedMetrics.combinedMbps)
+                        }
+                        val combinedUnit = if (speedMetrics.combinedDownBps >= 100_000.0 / 8.0 || speedMetrics.combinedDownBps < 1024.0) {
+                            "Mbps combined"
+                        } else {
+                            "KB/s combined"
+                        }
                         Text(
-                            text = String.format(Locale.US, "%.1f", speedMetrics.combinedMbps),
+                            text = combinedHero,
                             style = MaterialTheme.typography.displayMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Mbps combined",
+                            text = combinedUnit,
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 8.dp)
@@ -297,8 +309,8 @@ fun DashboardScreen(
                         }
                     }
 
-                    val wifiRatio = if (speedMetrics.combinedMbps > 0.0) {
-                        (speedMetrics.wifiMbps / speedMetrics.combinedMbps).toFloat().coerceIn(0f, 1f)
+                    val wifiRatio = if (speedMetrics.combinedDownBps > 0.0) {
+                        (speedMetrics.wifiDownBps / speedMetrics.combinedDownBps).toFloat().coerceIn(0f, 1f)
                     } else 0f
 
                     LinearProgressIndicator(
@@ -318,17 +330,24 @@ fun DashboardScreen(
                     ) {
                         SpeedMiniCard(
                             label = "Wi-Fi",
-                            speed = String.format(Locale.US, "%.1f Mbps", speedMetrics.wifiMbps),
+                            speed = com.aritrashield.app.data.model.formatBitsRateFromBps(speedMetrics.wifiDownBps),
                             icon = Icons.Rounded.Wifi,
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
                         SpeedMiniCard(
                             label = "Mobile Data",
-                            speed = String.format(Locale.US, "%.1f Mbps", speedMetrics.cellularMbps),
+                            speed = com.aritrashield.app.data.model.formatBitsRateFromBps(speedMetrics.cellularDownBps),
                             icon = Icons.Rounded.CellTower,
                             accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (speedMetrics.combinedUpBps > 0.0 || speedMetrics.combinedDownBps > 0.0) {
+                        Text(
+                            text = "↓ ${com.aritrashield.app.data.model.formatBytesPerSec(speedMetrics.combinedDownBps)}   ↑ ${com.aritrashield.app.data.model.formatBytesPerSec(speedMetrics.combinedUpBps)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

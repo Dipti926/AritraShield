@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
@@ -26,8 +27,20 @@ import (
 	"netmerge-android/internal/nics"
 )
 
-// udpSessionTimeout ends idle UDP sessions sooner than tun2socks' 60s (see upstream).
-const udpSessionTimeout = 30 * time.Second
+// udpSessionTimeout keeps QUIC/YouTube UDP flows alive for 60s without dropping mid-stream.
+const udpSessionTimeout = 60 * time.Second
+
+var blockQUIC atomic.Bool
+
+// SetBlockQUIC optionally drops UDP:443 (QUIC/HTTP3) to force clean TCP/HTTP2 fallback.
+func SetBlockQUIC(on bool) {
+	blockQUIC.Store(on)
+	if on {
+		engine.RecordEvent("INFO", "QUIC", "UDP:443 blocked — forcing TCP/HTTP2 fallback")
+	} else {
+		engine.RecordEvent("INFO", "QUIC", "UDP:443 enabled (QUIC/HTTP3 active)")
+	}
+}
 
 type tunProxy struct{ b *engine.Balancer }
 
@@ -78,20 +91,22 @@ func (p tunProxy) DialUDP(m *M.Metadata) (net.PacketConn, error) {
 		lc := net.ListenConfig{Control: nics.ForceEgress(idx, d.Is6())}
 		return lc.ListenPacket(context.Background(), network, ":0")
 	}
+	// Optional QUIC (UDP:443) drop so YouTube/Chrome fall back cleanly to TCP/HTTP2 if unstable.
+	if m.DstPort == 443 && blockQUIC.Load() {
+		return nil, net.ErrClosed
+	}
+	// Always route plain DNS (UDP:53) through the resilient cache + 1.5s dual-network failover wrapper
+	// (AdBlock activates inside only when enabled; DoT TCP:853 passes through untouched).
+	if m.DstPort == 53 {
+		isV6 := d.Is6()
+		return dnsblock.WrapPacketConnWithFailover(nil, dnsblock.Global, p.b.OpenDNSUpstream, isV6), nil
+	}
 	// UDP to port 443 is QUIC, where one socket can carry a whole download. It has to count in the
 	// balancing like a TCP connection, or such downloads pile onto one network by chance.
 	if m.DstPort == 443 {
 		return p.b.ListenUDPFlow(context.Background(), f, group(17, m, d.String()), d.String())
 	}
-	pc, err := p.b.ListenUDP(context.Background(), f)
-	if err != nil {
-		return nil, err
-	}
-	// Intercept plain DNS (UDP:53) natively in Go when AdBlock is enabled; DoT (:853) passes through untouched.
-	if m.DstPort == 53 && dnsblock.Global.Enabled() {
-		return dnsblock.WrapPacketConn(pc, dnsblock.Global), nil
-	}
-	return pc, nil
+	return p.b.ListenUDP(context.Background(), f)
 }
 
 // Tun owns the stack built on the VPN's file descriptor.

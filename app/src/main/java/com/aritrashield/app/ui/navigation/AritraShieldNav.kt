@@ -82,7 +82,11 @@ fun AritraShieldRoot(
     val privateDnsHost by adBlockViewModel.privateDnsHost.collectAsStateWithLifecycle()
     val showSpeedInStatusBar by adBlockViewModel.showSpeedInStatusBar.collectAsStateWithLifecycle()
     val showLiveNotification by adBlockViewModel.showLiveNotification.collectAsStateWithLifecycle()
+    val blockQuic by adBlockViewModel.blockQuic.collectAsStateWithLifecycle()
+    val bypassedPackages by adBlockViewModel.bypassedPackages.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val appRef = remember(context) { context.applicationContext as com.aritrashield.app.AritraShieldApp }
+    val diagLogs by appRef.dualLaneNetworkManager.diagLogs.collectAsStateWithLifecycle()
 
     LaunchedEffect(feedbackMessage) {
         feedbackMessage?.let { msg ->
@@ -176,7 +180,14 @@ fun AritraShieldRoot(
                     },
                     onRunSpeedTest = {
                         scope.launch { engineRepository.runSpeedTest() }
-                    }
+                    },
+                    blockQuic = blockQuic,
+                    onToggleBlockQuic = adBlockViewModel::setBlockQuic,
+                    bypassedPackages = bypassedPackages,
+                    availableApps = firewallApps,
+                    onToggleBypassApp = adBlockViewModel::toggleBypassedPackage,
+                    diagLogs = diagLogs,
+                    onClearDiagLogs = { appRef.dualLaneNetworkManager.clearDiagLogs() }
                 )
             }
             composable(AritraShieldDestination.ADBLOCK.route) {

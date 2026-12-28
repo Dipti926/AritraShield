@@ -29,7 +29,43 @@ var (
 	auto    = true
 )
 
-func init() { sched.SetAuto(true) }
+func init() {
+	sched.SetAuto(true)
+	dnsblock.Global.OnEvent = engine.RecordEvent
+}
+
+// SocketProtector wraps VpnService.protect(fd) so every outbound Go TCP/UDP socket is
+// guaranteed exempt from the VPN tunnel on all Android ROMs.
+type SocketProtector interface {
+	Protect(fd int) bool
+}
+
+func SetSocketProtector(p SocketProtector) {
+	if p == nil {
+		nics.SetProtectFunc(nil)
+		return
+	}
+	nics.SetProtectFunc(func(fd int) bool {
+		return p.Protect(fd)
+	})
+}
+
+// SetBlockQUIC optionally drops UDP:443 (QUIC/HTTP3) to force clean TCP/HTTP2 fallback.
+func SetBlockQUIC(on bool) {
+	tun.SetBlockQUIC(on)
+}
+
+// GetDnsCacheHits returns DNS queries answered from the TTL-respecting in-memory cache.
+func GetDnsCacheHits() int64 { return dnsblock.Global.CacheHits() }
+
+// GetDnsFailovers returns DNS queries recovered via secondary network / fallback server.
+func GetDnsFailovers() int64 { return dnsblock.Global.FailoverCount() }
+
+// GetDnsTimeouts returns DNS upstream timeout occurrences.
+func GetDnsTimeouts() int64 { return dnsblock.Global.TimeoutCount() }
+
+// DrainDiagEvents returns buffered diagnostic events as JSON and clears the buffer.
+func DrainDiagEvents() string { return engine.DrainDiagEventsJSON() }
 
 // minSeedWeight is the smallest starting weight a network gets from the system's speed estimate:
 // at least one new connection in three, whatever the estimate says. Android reports link speeds
@@ -101,7 +137,9 @@ func SetNetworks(js string) error {
 	nics.SetLocal(local)
 	last, lastJS = list, js
 	// Flows on a network that just went away would otherwise hang until they time out.
-	sched.CloseGone()
+	if closed := sched.CloseGone(); closed > 0 {
+		engine.RecordEvent("WARN", "NET", "Closed "+strconv.Itoa(closed)+" stale socket(s) after network drop")
+	}
 	return nil
 }
 
@@ -115,7 +153,7 @@ func SetAutoWeights(on bool) {
 	js, list := lastJS, last
 	mu.Unlock()
 	if js != "" {
-		SetNetworks(js) // recompute the configured weights for the new mode
+		_ = SetNetworks(js)
 	} else {
 		sched.Update(list)
 	}

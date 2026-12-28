@@ -52,7 +52,8 @@ class AritraShieldVpnService : VpnService() {
         private const val CHANNEL_ID = "aritrashield_vpn_channel"
         private const val NOTIFICATION_ID = 2001
 
-        private const val MTU = 9000
+        // 1400 avoids packet fragmentation & MTU black holes across cellular 464XLAT/CLAT and PPPoE Wi-Fi.
+        private const val MTU = 1400
         private const val NETWORK_WAIT_MS = 3000L
 
         private val _engineState = MutableStateFlow(EngineState.STOPPED)
@@ -78,6 +79,12 @@ class AritraShieldVpnService : VpnService() {
 
     private val app: AritraShieldApp
         get() = application as AritraShieldApp
+
+    private val socketProtector = object : netmerge.SocketProtector {
+        override fun protect(fd: Long): Boolean {
+            return runCatching { this@AritraShieldVpnService.protect(fd.toInt()) }.getOrDefault(false)
+        }
+    }
 
     /**
      * Tells the Go engine which app owns a flow so parallel connections from the same app
@@ -140,6 +147,7 @@ class AritraShieldVpnService : VpnService() {
         startAsForeground(buildNotification("Starting dual-lane engine…"))
 
         runCatching {
+            netmerge.Netmerge.setSocketProtector(socketProtector)
             netmerge.Netmerge.setOwnerResolver(ownerResolver)
             netmerge.Netmerge.startMonitor()
         }.onFailure {
@@ -197,6 +205,27 @@ class AritraShieldVpnService : VpnService() {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
             )
+
+        // Apply per-app VPN bypass exclusions (e.g., MicroG, banking apps, local LAN apps).
+        val bypassed = runCatching {
+            kotlinx.coroutines.runBlocking {
+                app.preferences.bypassedPackages.let { flow ->
+                    var out: Set<String> = emptySet()
+                    kotlinx.coroutines.withTimeoutOrNull(500L) {
+                        flow.collect {
+                            out = it
+                            throw kotlinx.coroutines.CancellationException()
+                        }
+                    }
+                    out
+                }
+            }
+        }.getOrDefault(emptySet())
+        for (pkg in bypassed) {
+            if (pkg.isNotBlank() && pkg != packageName) {
+                runCatching { builder.addDisallowedApplication(pkg) }
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setMetered(false)
@@ -262,9 +291,12 @@ class AritraShieldVpnService : VpnService() {
                 netmerge.Netmerge.setWhitelistDomains(app.dnsFilterEngine.exportWhitelistText())
                 netmerge.Netmerge.setBlocklistDomains(app.dnsFilterEngine.exportBlockedDomainsText())
                 netmerge.Netmerge.setAdBlockEnabled(app.engineRepository.adBlockStats.value.enabled)
+                app.preferences.blockQuic.collect { block ->
+                    netmerge.Netmerge.setBlockQUIC(block)
+                }
             }
         }
-        Log.i(TAG, "AritraShield Dual-Lane Engine started with ${tracked.size} network(s)")
+        Log.i(TAG, "AritraShield Dual-Lane Engine started (MTU=$MTU) with ${tracked.size} network(s), ${bypassed.size} bypassed app(s)")
     }
 
     private fun stopVpnEngine() {
@@ -286,6 +318,7 @@ class AritraShieldVpnService : VpnService() {
 
         runCatching { netmerge.Netmerge.stop() }
         runCatching { netmerge.Netmerge.setOwnerResolver(null) }
+        runCatching { netmerge.Netmerge.setSocketProtector(null) }
         runCatching { tun?.close() }
         tun = null
 

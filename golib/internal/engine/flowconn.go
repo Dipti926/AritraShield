@@ -171,3 +171,28 @@ func (b *Balancer) listenUDP(ctx context.Context, f Family, key string) (net.Pac
 		return spc, nil
 	}
 }
+
+// OpenDNSUpstream opens a protected, NIC-bound UDP PacketConn for DNS on the lowest-latency
+// healthy link, skipping skipKey when failing over to a secondary network.
+func (b *Balancer) OpenDNSUpstream(ctx context.Context, isV6 bool, skipKey string) (net.PacketConn, string, error) {
+	f := Fam4
+	network := "udp4"
+	if isV6 {
+		f = Fam6
+		network = "udp6"
+	}
+	sl := b.S.AcquireBestLatency(f, skipKey)
+	if sl == nil {
+		return nil, "", errors.New("no usable DNS upstream network")
+	}
+	lc := net.ListenConfig{Control: nics.ForceEgress(sl.Index, isV6)}
+	pc, err := lc.ListenPacket(ctx, network, net.JoinHostPort(sl.ip(f).String(), "0"))
+	if err != nil {
+		if classify(err).linkDown {
+			b.S.Fail(sl, f, b.FailCooldown)
+		}
+		return nil, sl.Name, err
+	}
+	return &slotPacketConn{PacketConn: pc, sl: sl, fam: f}, sl.Name, nil
+}
+

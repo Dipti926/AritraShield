@@ -18,26 +18,35 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,11 +54,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aritrashield.app.data.model.DiagLogItem
 import com.aritrashield.app.data.model.DualLaneMode
 import com.aritrashield.app.data.model.DualLaneStats
+import com.aritrashield.app.data.model.FirewallAppInfo
 import com.aritrashield.app.data.model.NetworkInterfaceStats
+import com.aritrashield.app.data.model.formatBitsRateFromBps
+import com.aritrashield.app.data.model.formatBytesPerSec
 import com.aritrashield.app.ui.components.ExpressiveSectionHeader
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -58,8 +74,17 @@ fun SpeedBoosterScreen(
     onToggleDualLane: (Boolean) -> Unit,
     onSelectMode: (DualLaneMode) -> Unit,
     onRunSpeedTest: () -> Unit,
+    blockQuic: Boolean = false,
+    onToggleBlockQuic: (Boolean) -> Unit = {},
+    bypassedPackages: Set<String> = emptySet(),
+    availableApps: List<FirewallAppInfo> = emptyList(),
+    onToggleBypassApp: (String, Boolean) -> Unit = { _, _ -> },
+    diagLogs: List<DiagLogItem> = emptyList(),
+    onClearDiagLogs: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var showBypassDialog by remember { mutableStateOf(false) }
+    var bypassQuery by remember { mutableStateOf("") }
     val heroBg by animateColorAsState(
         targetValue = if (stats.enabled) {
             MaterialTheme.colorScheme.primaryContainer
@@ -373,6 +398,212 @@ fun SpeedBoosterScreen(
                 }
             }
         }
+
+        // Compatibility & Per-App VPN Bypass Card
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Force TCP/HTTP2 (Block QUIC)",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = "Drops UDP:443 if YouTube or Chrome stalls on unstable carrier/Wi-Fi QUIC",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = blockQuic,
+                            onCheckedChange = onToggleBlockQuic
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Apps,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = "Per-App VPN Bypass",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = "${bypassedPackages.size} excluded · Restart VPN after changes",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        TextButton(onClick = { showBypassDialog = true }) {
+                            Text("Manage")
+                        }
+                    }
+                }
+            }
+        }
+
+        // DNS Resilience & Engine Diagnostics
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BugReport,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Engine Diagnostics",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        if (diagLogs.isNotEmpty()) {
+                            TextButton(onClick = onClearDiagLogs) {
+                                Text("Clear")
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BoostMiniMetric("DNS Cache", "${stats.dnsCacheHits}", Modifier.weight(1f))
+                        BoostMiniMetric("Failovers", "${stats.dnsFailovers}", Modifier.weight(1f))
+                        BoostMiniMetric("Timeouts", "${stats.dnsTimeouts}", Modifier.weight(1f))
+                    }
+                    if (diagLogs.isEmpty()) {
+                        Text(
+                            text = "No errors, DNS timeouts, or failovers recorded.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+                        diagLogs.take(8).forEach { ev ->
+                            val tint = when (ev.level) {
+                                "ERROR" -> MaterialTheme.colorScheme.error
+                                "WARN" -> Color(0xFFF59E0B)
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "[${ev.tag}] ${ev.message}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tint,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = fmt.format(Date(ev.timestamp)),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBypassDialog) {
+        val filtered = remember(availableApps, bypassQuery) {
+            val q = bypassQuery.trim().lowercase()
+            availableApps
+                .filter { q.isEmpty() || it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+                .take(40)
+        }
+        AlertDialog(
+            onDismissRequest = { showBypassDialog = false },
+            title = { Text("Bypass VPN for Apps") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = bypassQuery,
+                        onValueChange = { bypassQuery = it },
+                        label = { Text("Search apps (e.g. MicroG, bank)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyColumn(modifier = Modifier.height(280.dp)) {
+                        items(filtered.size) { idx ->
+                            val app = filtered[idx]
+                            val checked = bypassedPackages.contains(app.packageName)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { onToggleBypassApp(app.packageName, it) }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(app.appName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBypassDialog = false }) { Text("Done") }
+            }
+        )
     }
 }
 
@@ -434,8 +665,8 @@ private fun InterfaceCard(
                     color = accentColor.copy(alpha = 0.16f)
                 ) {
                     Text(
-                        text = if (stats.liveMbps > 0.0) {
-                            String.format(Locale.US, "%.1f Mbps", stats.liveMbps)
+                        text = if (stats.downBps + stats.upBps > 0.0) {
+                            formatBitsRateFromBps(stats.downBps + stats.upBps)
                         } else {
                             "${stats.linkSpeedMbps} Mbps link"
                         },
@@ -444,6 +675,14 @@ private fun InterfaceCard(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
+            }
+
+            if (stats.downBps > 0.0 || stats.upBps > 0.0) {
+                Text(
+                    text = "↓ ${formatBytesPerSec(stats.downBps)}   ↑ ${formatBytesPerSec(stats.upBps)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

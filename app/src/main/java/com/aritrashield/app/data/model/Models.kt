@@ -10,7 +10,7 @@ enum class ThemeMode(val label: String) {
 enum class DualLaneMode(val label: String, val description: String) {
     SMART_BALANCE("Smart Balance", "Instant speed & latency-weighted — routes most traffic through the fastest link"),
     SPEED_BOOST("Speed Boost", "Even split — spreads parallel connections evenly across Wi-Fi & Mobile Data"),
-    FAILOVER("Failover", "Backup mode — stays on Wi-Fi while healthy, instant switch to Mobile Data on drop")
+    FAILOVER("Failover", "Fast Failover — lowest-latency DNS/control, pins bulk traffic to Wi-Fi with instant switch on drop")
 }
 
 enum class EngineState {
@@ -35,7 +35,13 @@ data class SpeedMetrics(
     val uploadMbps: Double = 0.0,
     val latencyMs: Int = 0,
     val bindingBoostMbps: Double = 0.0,
-    val bindingBoostPercent: Int = 0
+    val bindingBoostPercent: Int = 0,
+    val combinedDownBps: Double = 0.0,
+    val combinedUpBps: Double = 0.0,
+    val wifiDownBps: Double = 0.0,
+    val wifiUpBps: Double = 0.0,
+    val cellularDownBps: Double = 0.0,
+    val cellularUpBps: Double = 0.0
 )
 
 data class NetworkInterfaceStats(
@@ -49,7 +55,18 @@ data class NetworkInterfaceStats(
     val liveMbps: Double = 0.0,
     val weightPercent: Int = 0,
     val probeStatus: String = "idle",
-    val rttMs: Int = 0
+    val rttMs: Int = 0,
+    val downBps: Double = 0.0,
+    val upBps: Double = 0.0,
+    val failedCount: Int = 0
+)
+
+data class DiagLogItem(
+    val id: Long,
+    val level: String,
+    val tag: String,
+    val message: String,
+    val timestamp: Long
 )
 
 data class DualLaneStats(
@@ -79,7 +96,10 @@ data class DualLaneStats(
     val bindingBoostPercent: Int = 0,
     val peakCombinedMbps: Double = 0.0,
     val peakBoostMbps: Double = 0.0,
-    val dualActiveSeconds: Long = 0L
+    val dualActiveSeconds: Long = 0L,
+    val dnsCacheHits: Long = 0L,
+    val dnsFailovers: Long = 0L,
+    val dnsTimeouts: Long = 0L
 )
 
 enum class AppFirewallMode(val label: String, val shortLabel: String) {
@@ -112,3 +132,24 @@ data class AdBlockStats(
     val allowedLast24h: Long = 0,
     val sessionStartMs: Long = 0L
 )
+
+fun formatBytesPerSec(bps: Double): String {
+    val safe = bps.coerceAtLeast(0.0)
+    return when {
+        safe >= 1_048_576.0 -> String.format(java.util.Locale.US, "%.2f MB/s", safe / 1_048_576.0)
+        safe >= 1024.0 -> String.format(java.util.Locale.US, "%.1f KB/s", safe / 1024.0)
+        safe > 0.0 -> String.format(java.util.Locale.US, "%.0f B/s", safe)
+        else -> "0 KB/s"
+    }
+}
+
+fun formatBitsRateFromBps(bps: Double): String {
+    val mbps = (bps.coerceAtLeast(0.0) * 8.0) / 1_000_000.0
+    return when {
+        mbps >= 10.0 -> String.format(java.util.Locale.US, "%.1f Mbps", mbps)
+        mbps >= 0.1 -> String.format(java.util.Locale.US, "%.2f Mbps", mbps)
+        bps >= 1024.0 -> String.format(java.util.Locale.US, "%.0f KB/s", bps / 1024.0)
+        bps > 0.0 -> String.format(java.util.Locale.US, "%.0f B/s", bps)
+        else -> "0.0 Mbps"
+    }
+}

@@ -37,6 +37,8 @@ func ForceEgress(idx int, _ bool) func(network, address string, c syscall.RawCon
 	return func(network, _ string, c syscall.RawConn) error {
 		var errno C.int
 		if err := c.Control(func(fd uintptr) {
+			// Always call VpnService.protect(fd) before binding/connecting to prevent routing loops.
+			_ = ProtectFD(int(fd))
 			errno = C.pin(C.uint64_t(h), C.int(fd))
 			if errno == 0 && strings.HasPrefix(network, "tcp") {
 				// Best effort: a failure here only leaves the system default.

@@ -40,6 +40,12 @@ class AdBlockSettingsViewModel(
     val showLiveNotification: StateFlow<Boolean> = preferences.showLiveNotification
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    val blockQuic: StateFlow<Boolean> = preferences.blockQuic
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    val bypassedPackages: StateFlow<Set<String>> = preferences.bypassedPackages
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     fun toggleAdBlock(enabled: Boolean) {
         viewModelScope.launch {
             engineRepository.setAdBlockEnabled(enabled)
@@ -55,6 +61,19 @@ class AdBlockSettingsViewModel(
     fun setShowLiveNotification(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setShowLiveNotification(enabled)
+        }
+    }
+
+    fun setBlockQuic(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setBlockQuic(enabled)
+            runCatching { netmerge.Netmerge.setBlockQUIC(enabled) }
+        }
+    }
+
+    fun toggleBypassedPackage(pkg: String, bypassed: Boolean) {
+        viewModelScope.launch {
+            preferences.toggleBypassedPackage(pkg, bypassed)
         }
     }
 

@@ -91,6 +91,57 @@ class DualLaneNetworkManager(context: Context) {
     private val _speedMetrics = MutableStateFlow(SpeedMetrics())
     val speedMetrics: StateFlow<SpeedMetrics> = _speedMetrics.asStateFlow()
 
+    private val _diagLogs = MutableStateFlow<List<com.aritrashield.app.data.model.DiagLogItem>>(emptyList())
+    val diagLogs: StateFlow<List<com.aritrashield.app.data.model.DiagLogItem>> = _diagLogs.asStateFlow()
+    private val diagIdSeq = java.util.concurrent.atomic.AtomicLong(1L)
+
+    fun clearDiagLogs() {
+        _diagLogs.value = emptyList()
+    }
+
+    init {
+        refreshPassiveLinkInfo()
+    }
+
+    /** Reads current system Wi-Fi / Cellular link properties passively so the UI never looks blank before Start. */
+    fun refreshPassiveLinkInfo() {
+        if (isMonitoring) return
+        runCatching {
+            val all = connectivityManager.allNetworks
+            var wifiStats: NetworkInterfaceStats? = null
+            var cellStats: NetworkInterfaceStats? = null
+            for (net in all) {
+                val caps = connectivityManager.getNetworkCapabilities(net) ?: continue
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                ) continue
+                val lp = connectivityManager.getLinkProperties(net)
+                val info = NetworkInterfaceStats(
+                    name = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) "Wi-Fi" else "Mobile Data",
+                    isConnected = true,
+                    linkSpeedMbps = (caps.linkDownstreamBandwidthKbps / 1000).coerceAtLeast(0),
+                    localIp = extractIp(lp),
+                    signalStrengthPercent = extractSignalPercent(caps),
+                    dataUsedMb = 0.0,
+                    activeConnections = 0,
+                    liveMbps = 0.0,
+                    weightPercent = 0,
+                    probeStatus = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "ready" else "standby"
+                )
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && wifiStats == null) wifiStats = info
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && cellStats == null) cellStats = info
+            }
+            val activeCount = listOfNotNull(wifiStats, cellStats).size
+            val share = if (activeCount > 0) 100 / activeCount else 0
+            _dualLaneStats.update {
+                it.copy(
+                    wifi = wifiStats?.copy(weightPercent = share) ?: it.wifi.copy(isConnected = false, probeStatus = "offline"),
+                    cellular = cellStats?.copy(weightPercent = share) ?: it.cellular.copy(isConnected = false, probeStatus = "offline")
+                )
+            }
+        }
+    }
+
     fun startMonitoring() {
         if (isMonitoring) return
         isMonitoring = true
@@ -174,14 +225,24 @@ class DualLaneNetworkManager(context: Context) {
             capsMap.clear()
         }
 
+        peakCombinedMbps = 0.0
+        peakBoostMbps = 0.0
+        dualActiveMs = 0L
+        lastSampleMs = 0L
         onNetworksChanged?.invoke(emptyList())
         _speedMetrics.value = SpeedMetrics()
         _dualLaneStats.update {
             it.copy(
                 wifi = NetworkInterfaceStats(NAME_WIFI, false, 0, "—", 0, 0.0, 0, 0.0, 0, "idle"),
-                cellular = NetworkInterfaceStats("Mobile Data", false, 0, "—", 0, 0.0, 0, 0.0, 0, "idle")
+                cellular = NetworkInterfaceStats("Mobile Data", false, 0, "—", 0, 0.0, 0, 0.0, 0, "idle"),
+                bindingBoostMbps = 0.0,
+                bindingBoostPercent = 0,
+                peakCombinedMbps = 0.0,
+                peakBoostMbps = 0.0,
+                dualActiveSeconds = 0L
             )
         }
+        refreshPassiveLinkInfo()
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -353,10 +414,15 @@ class DualLaneNetworkManager(context: Context) {
         val wifiObj = wifiLink?.let { engineMap[it.name] }
         val cellObj = cellLink?.let { engineMap[it.name] }
 
-        val wifiDownMbps = bytesPerSecToMbps(wifiObj?.optDouble("rateIn", 0.0) ?: 0.0)
-        val wifiUpMbps = bytesPerSecToMbps(wifiObj?.optDouble("rateOut", 0.0) ?: 0.0)
-        val cellDownMbps = bytesPerSecToMbps(cellObj?.optDouble("rateIn", 0.0) ?: 0.0)
-        val cellUpMbps = bytesPerSecToMbps(cellObj?.optDouble("rateOut", 0.0) ?: 0.0)
+        val wifiDownBps = wifiObj?.optDouble("rateIn", 0.0) ?: 0.0
+        val wifiUpBps = wifiObj?.optDouble("rateOut", 0.0) ?: 0.0
+        val cellDownBps = cellObj?.optDouble("rateIn", 0.0) ?: 0.0
+        val cellUpBps = cellObj?.optDouble("rateOut", 0.0) ?: 0.0
+
+        val wifiDownMbps = bytesPerSecToMbps(wifiDownBps)
+        val wifiUpMbps = bytesPerSecToMbps(wifiUpBps)
+        val cellDownMbps = bytesPerSecToMbps(cellDownBps)
+        val cellUpMbps = bytesPerSecToMbps(cellUpBps)
 
         val wifiWeightPct = weightPercent(wifiObj, totalWeight, fallbackCount = listOfNotNull(wifiObj, cellObj).size)
         val cellWeightPct = weightPercent(cellObj, totalWeight, fallbackCount = listOfNotNull(wifiObj, cellObj).size)
@@ -366,21 +432,28 @@ class DualLaneNetworkManager(context: Context) {
             link = wifiLink,
             engineObj = wifiObj,
             liveMbps = round1(wifiDownMbps + wifiUpMbps),
-            weightPercent = wifiWeightPct
+            weightPercent = wifiWeightPct,
+            downBps = wifiDownBps,
+            upBps = wifiUpBps
         )
         val cellStats = buildInterfaceStats(
             displayName = "Mobile Data",
             link = cellLink,
             engineObj = cellObj,
             liveMbps = round1(cellDownMbps + cellUpMbps),
-            weightPercent = cellWeightPct
+            weightPercent = cellWeightPct,
+            downBps = cellDownBps,
+            upBps = cellUpBps
         )
 
+        val combinedDownBps = wifiDownBps + cellDownBps
+        val combinedUpBps = wifiUpBps + cellUpBps
         val combinedDown = wifiDownMbps + cellDownMbps
         val singleMaxDown = maxOf(wifiDownMbps, cellDownMbps)
-        val bothActive = wifiDownMbps > 0.1 && cellDownMbps > 0.1
+        // Use 2 KB/s total threshold so binding gain reflects real-time browsing & streaming immediately.
+        val bothActive = (wifiDownBps + wifiUpBps) >= 2048.0 && (cellDownBps + cellUpBps) >= 2048.0
         val boostMbps = if (bothActive) (combinedDown - singleMaxDown).coerceAtLeast(0.0) else 0.0
-        val boostPct = if (bothActive && singleMaxDown > 0.25) {
+        val boostPct = if (bothActive && singleMaxDown > 0.05) {
             ((boostMbps / singleMaxDown) * 100.0).roundToInt().coerceIn(0, 100)
         } else {
             0
@@ -395,6 +468,34 @@ class DualLaneNetworkManager(context: Context) {
         val bestRtt = listOf(wifiStats.rttMs, cellStats.rttMs).filter { it > 0 }.minOrNull()
             ?: estimateLatencyMs(wifiStats.probeStatus, cellStats.probeStatus)
 
+        val cacheHits = runCatching { netmerge.Netmerge.getDnsCacheHits() }.getOrDefault(0L)
+        val failovers = runCatching { netmerge.Netmerge.getDnsFailovers() }.getOrDefault(0L)
+        val timeouts = runCatching { netmerge.Netmerge.getDnsTimeouts() }.getOrDefault(0L)
+
+        // Drain Go diagnostic events (DNS timeouts, failovers, TCP retries, link flips).
+        val rawDiag = runCatching { netmerge.Netmerge.drainDiagEvents() }.getOrNull()
+        if (!rawDiag.isNullOrBlank() && rawDiag != "[]") {
+            runCatching {
+                val arr = JSONArray(rawDiag)
+                val added = ArrayList<com.aritrashield.app.data.model.DiagLogItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    added.add(
+                        com.aritrashield.app.data.model.DiagLogItem(
+                            id = diagIdSeq.getAndIncrement(),
+                            level = o.optString("level", "INFO"),
+                            tag = o.optString("tag", "NET"),
+                            message = o.optString("message", ""),
+                            timestamp = o.optLong("timestamp", nowMs)
+                        )
+                    )
+                }
+                if (added.isNotEmpty()) {
+                    _diagLogs.update { cur -> (added.reversed() + cur).take(80) }
+                }
+            }
+        }
+
         _speedMetrics.value = SpeedMetrics(
             combinedMbps = round1(combinedDown),
             wifiMbps = round1(wifiDownMbps),
@@ -402,7 +503,13 @@ class DualLaneNetworkManager(context: Context) {
             uploadMbps = round1(wifiUpMbps + cellUpMbps),
             latencyMs = bestRtt,
             bindingBoostMbps = round1(boostMbps),
-            bindingBoostPercent = boostPct
+            bindingBoostPercent = boostPct,
+            combinedDownBps = combinedDownBps,
+            combinedUpBps = combinedUpBps,
+            wifiDownBps = wifiDownBps,
+            wifiUpBps = wifiUpBps,
+            cellularDownBps = cellDownBps,
+            cellularUpBps = cellUpBps
         )
 
         _dualLaneStats.update {
@@ -413,7 +520,10 @@ class DualLaneNetworkManager(context: Context) {
                 bindingBoostPercent = boostPct,
                 peakCombinedMbps = round1(peakCombinedMbps),
                 peakBoostMbps = round1(peakBoostMbps),
-                dualActiveSeconds = dualActiveMs / 1000L
+                dualActiveSeconds = dualActiveMs / 1000L,
+                dnsCacheHits = cacheHits,
+                dnsFailovers = failovers,
+                dnsTimeouts = timeouts
             )
         }
     }
@@ -423,7 +533,9 @@ class DualLaneNetworkManager(context: Context) {
         link: TrackedLink?,
         engineObj: JSONObject?,
         liveMbps: Double,
-        weightPercent: Int
+        weightPercent: Int,
+        downBps: Double = 0.0,
+        upBps: Double = 0.0
     ): NetworkInterfaceStats {
         if (link == null) {
             return NetworkInterfaceStats(
@@ -437,7 +549,10 @@ class DualLaneNetworkManager(context: Context) {
                 liveMbps = 0.0,
                 weightPercent = 0,
                 probeStatus = "offline",
-                rttMs = 0
+                rttMs = 0,
+                downBps = 0.0,
+                upBps = 0.0,
+                failedCount = 0
             )
         }
 
@@ -454,6 +569,7 @@ class DualLaneNetworkManager(context: Context) {
         val bytesOut = engineObj?.optLong("bytesOut", 0L) ?: 0L
         val active = engineObj?.optInt("active", 0) ?: 0
         val rttMs = engineObj?.optInt("rttMs", 0) ?: 0
+        val failed = engineObj?.optInt("failed", 0) ?: 0
 
         return NetworkInterfaceStats(
             name = displayName,
@@ -466,7 +582,10 @@ class DualLaneNetworkManager(context: Context) {
             liveMbps = liveMbps,
             weightPercent = weightPercent,
             probeStatus = probeStatus,
-            rttMs = rttMs
+            rttMs = rttMs,
+            downBps = downBps,
+            upBps = upBps,
+            failedCount = failed
         )
     }
 

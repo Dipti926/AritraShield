@@ -30,6 +30,8 @@ class AritraShieldPreferences(private val context: Context) {
         val PRIVATE_DNS_HOST = stringPreferencesKey("private_dns_host")
         val SHOW_SPEED_IN_STATUS_BAR = booleanPreferencesKey("show_speed_in_status_bar")
         val SHOW_LIVE_NOTIFICATION = booleanPreferencesKey("show_live_notification")
+        val BLOCK_QUIC = booleanPreferencesKey("block_quic")
+        val BYPASSED_PACKAGES = stringSetPreferencesKey("bypassed_packages")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -82,6 +84,14 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.SHOW_LIVE_NOTIFICATION] ?: true
     }
 
+    val blockQuic: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.BLOCK_QUIC] ?: false
+    }
+
+    val bypassedPackages: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.BYPASSED_PACKAGES] ?: emptySet()
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -119,6 +129,18 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setShowLiveNotification(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SHOW_LIVE_NOTIFICATION] = enabled }
+    }
+
+    suspend fun setBlockQuic(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BLOCK_QUIC] = enabled }
+    }
+
+    suspend fun toggleBypassedPackage(pkg: String, bypassed: Boolean) {
+        context.dataStore.edit { prefs ->
+            val next = (prefs[Keys.BYPASSED_PACKAGES] ?: emptySet()).toMutableSet()
+            if (bypassed) next.add(pkg) else next.remove(pkg)
+            prefs[Keys.BYPASSED_PACKAGES] = next
+        }
     }
 
     suspend fun setDnsDomainOverride(domain: String, blocked: Boolean) {

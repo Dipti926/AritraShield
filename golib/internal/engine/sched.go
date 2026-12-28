@@ -66,6 +66,8 @@ type Slot struct {
 	peakUp          [2]float64        // Android: like peak, for upload (rateOut) alone
 	dest            [2]map[string]int // Android: open flows per group (see GroupKey)
 	rttMs           [2]int64          // AritraShield: latest TCP handshake RTT from probe (ms)
+	failStrikes     [2]int64          // AritraShield: recent connection/timeout failure strikes
+	lastFail        [2]time.Time      // AritraShield: timestamp of last strike for decay
 
 	// The adapter's total traffic from the OS's counters (all apps, not only net-merge's flows).
 	linkIn, linkOut         uint64
@@ -492,9 +494,16 @@ func (s *Scheduler) Tick(dt time.Duration) {
 			if !sl.present || sl.ip(f) == nil {
 				continue
 			}
+			// Decay failure strikes automatically after 12s without errors.
+			if sl.failStrikes[f] > 0 && s.now().Sub(sl.lastFail[f]) >= 12*time.Second {
+				sl.failStrikes[f]--
+				sl.lastFail[f] = s.now()
+			}
+			var w float64
+			effFloor := activeFloor
 			switch {
 			case live < 2 || !measured:
-				w := sl.base
+				w = sl.base
 				if w <= 0 {
 					w = 1
 				}
@@ -503,20 +512,29 @@ func (s *Scheduler) Tick(dt time.Duration) {
 					rttRatio := float64(minRtt) / float64(sl.rttMs[f])
 					w = math.Max(activeFloor, w*rttRatio)
 				}
-				sl.weight[f] = w
 			case s.uploading && upMeasured:
 				fl := sl.floor(maxUp)
 				if s.aggressiveSpeed && sl.limitMbps() == 0 {
 					fl = activeFloor
 				}
-				sl.weight[f] = math.Max(fl, sl.peakUp[f]/maxUp)
+				effFloor = fl
+				w = math.Max(fl, sl.peakUp[f]/maxUp)
 			default:
 				fl := sl.floor(maxPeak)
 				if s.aggressiveSpeed && sl.limitMbps() == 0 {
 					fl = activeFloor
 				}
-				sl.weight[f] = math.Max(fl, sl.peak[f]/maxPeak)
+				effFloor = fl
+				w = math.Max(fl, sl.peak[f]/maxPeak)
 			}
+			// Penalize heavily when RTT spikes above 250ms or recent connection/timeout strikes occurred.
+			if s.aggressiveSpeed && sl.rttMs[f] > 250 {
+				w *= math.Max(0.2, 250.0/float64(sl.rttMs[f]))
+			}
+			if sl.failStrikes[f] > 0 {
+				w *= math.Pow(0.55, float64(min(sl.failStrikes[f], 4)))
+			}
+			sl.weight[f] = math.Max(effFloor, w)
 		}
 	}
 }
@@ -735,11 +753,14 @@ func (s *Scheduler) SetState(sl *Slot, f Family, up bool) {
 
 func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	was := sl.state[f]
 	switch {
 	case up:
 		sl.state[f] = stateUp
 		sl.downUntil[f] = time.Time{}
+		if sl.failStrikes[f] > 0 {
+			sl.failStrikes[f]--
+		}
 		if rttMs > 0 {
 			if sl.rttMs[f] == 0 {
 				sl.rttMs[f] = rttMs
@@ -754,6 +775,48 @@ func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 		sl.state[f] = stateDown
 		sl.rttMs[f] = 0
 	}
+	nowState := sl.state[f]
+	name := sl.Name
+	s.mu.Unlock()
+	if was != nowState && (nowState == stateUp || nowState == stateDown) {
+		fam := "IPv4"
+		if f == Fam6 {
+			fam = "IPv6"
+		}
+		RecordEvent("INFO", "LINK", name+" ("+fam+") → "+nowState.String())
+	}
+}
+
+// AcquireBestLatency picks the healthiest, lowest-latency slot for DNS and small control requests.
+func (s *Scheduler) AcquireBestLatency(f Family, skipKey string) *Slot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	var best *Slot
+	bestTier := 99
+	bestRtt := int64(1 << 30)
+	for _, sl := range s.slots {
+		if !sl.present || sl.ip(f) == nil || (skipKey != "" && sl.key == skipKey) {
+			continue
+		}
+		tier := 1
+		switch {
+		case now.Before(sl.downUntil[f]) || sl.state[f] == stateDown:
+			tier = 2
+		case sl.state[f] == stateUp:
+			tier = 0
+		}
+		rtt := sl.rttMs[f]
+		if rtt <= 0 {
+			rtt = 500
+		}
+		// Add penalty per recent failure strike so flaky links are avoided immediately for DNS.
+		effRtt := rtt + sl.failStrikes[f]*120
+		if tier < bestTier || (tier == bestTier && effRtt < bestRtt) {
+			best, bestTier, bestRtt = sl, tier, effRtt
+		}
+	}
+	return best
 }
 
 // timedOutMemory is how long a timed-out connection counts against its family's next probe.
@@ -763,6 +826,10 @@ const timedOutMemory = 2 * probeEveryUp
 func (s *Scheduler) Suspect(sl *Slot, f Family) {
 	s.mu.Lock()
 	sl.timedOut[f] = s.now()
+	sl.lastFail[f] = s.now()
+	if sl.failStrikes[f] < 6 {
+		sl.failStrikes[f]++
+	}
 	s.mu.Unlock()
 }
 
@@ -784,8 +851,12 @@ func (sl *Slot) carrying(f Family) bool {
 func (s *Scheduler) Fail(sl *Slot, f Family, cooldown time.Duration) {
 	s.mu.Lock()
 	sl.downUntil[f] = s.now().Add(cooldown)
+	sl.lastFail[f] = s.now()
+	sl.failStrikes[f] = min(sl.failStrikes[f]+2, 6)
+	name := sl.Name
 	s.mu.Unlock()
 	sl.failed.Add(1)
+	RecordEvent("WARN", "FAIL", name+" sidelined for "+cooldown.String())
 }
 
 func (s *Scheduler) Snapshot() []SlotStats {

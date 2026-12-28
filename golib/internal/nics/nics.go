@@ -25,6 +25,25 @@ type Nic struct {
 
 var handles sync.Map // int -> uint64 (android.net.Network#getNetworkHandle)
 
+// ProtectFunc, when set on Android, calls VpnService.protect(fd) before connect/bind to guarantee
+// zero routing loops across all OEM ROMs.
+var protectFn atomic.Pointer[func(fd int) bool]
+
+func SetProtectFunc(fn func(fd int) bool) {
+	if fn == nil {
+		protectFn.Store(nil)
+		return
+	}
+	protectFn.Store(&fn)
+}
+
+func ProtectFD(fd int) bool {
+	if p := protectFn.Load(); p != nil && *p != nil {
+		return (*p)(fd)
+	}
+	return true
+}
+
 // SetHandle maps an adapter index to an Android network handle.
 func SetHandle(index int, handle uint64) { handles.Store(index, handle) }
 

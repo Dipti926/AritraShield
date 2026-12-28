@@ -2,6 +2,38 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.6.0] — 2026-12-28
+
+### Fixed (Root Causes Behind YouTube, Website & DNS Failures)
+- **Fixed permanent DNS reader death on timeout (`golib/internal/dnsblock/filter.go`):**
+  - Previously, a single DNS read deadline expiration killed the background reader goroutine permanently, silently breaking all further DNS lookups on that socket.
+  - Replaced with per-query async resolution, **TTL-respecting in-memory DNS cache** (10 s–15 m, max 2048 entries), and **instant dual-network DNS failover** (>1.5 s timeout automatically retries on the secondary healthy network / alternate resolver `1.1.1.1`/`8.8.8.8`).
+- **Fixed oversized TUN MTU (`9000` → `1400`) in `AritraShieldVpnService.kt`:**
+  - Eliminates path-MTU fragmentation and black holes on cellular 464XLAT/CLAT (Jio 5G+) and PPPoE Wi-Fi that broke HTTPS/TLS handshakes, YouTube, and QUIC/HTTP3.
+- **Explicit `VpnService.protect(fd)` + `android_setsocknetwork()` on every outbound socket:**
+  - Added `netmerge.SocketProtector` (`golib/internal/nics/egress_android.go`), guaranteeing zero routing loops across ColorOS, Realme UI, OnePlus, Vivo, and Xiaomi ROMs.
+- **Improved UDP/QUIC reliability for YouTube:**
+  - Raised idle UDP session timeout from `30 s` → **`60 s`** so streaming QUIC/HTTP3 sessions stay alive smoothly.
+  - Added `Force TCP/HTTP2 (Block QUIC)` toggle (`UDP:443`) to let users fall back cleanly to TCP/HTTP2 on carriers/routers with unstable QUIC.
+- **Stronger error recovery & failure strikes (`balancer.go`, `sched.go`):**
+  - `ECONNRESET`, `EPIPE`, and `EPERM` now trigger automatic seamless retry on the alternate healthy network.
+  - Recent failures record decaying **failure strikes** that penalize flaky links immediately, and RTT spikes **`> 250 ms`** are heavily penalized during dynamic weight calculation.
+  - DNS and small control requests always pick the **lowest-latency healthy link** (`AcquireBestLatency`).
+
+### Added (Diagnostics, Per-App Bypass & True Real-Time Readouts)
+- **Per-App VPN Bypass (`Booster` → *Per-App VPN Bypass*):** exclude specific apps (e.g., MicroG, banking apps, local LAN apps) via `VpnService.Builder.addDisallowedApplication()`.
+- **Engine Diagnostics Log (`Booster` → *Engine Diagnostics*):** live ring buffer showing DNS timeouts, DNS failovers, TCP retries, and link up/down flips alongside **DNS Cache**, **Failovers**, and **Timeouts** counters.
+- **Real-time `KB/s` / `MB/s` / `Mbps` readouts (`Home` & `Booster` tabs):**
+  - Fixed small throughput rounding to `0.0 Mbps` — now displays exact live `KB/s`, `MB/s`, and `Mbps` plus `↓ / ↑` download/upload breakdown per interface.
+  - Lowered **Network Binding Gain** activation threshold to `2 KB/s` so dual-active gain updates immediately during browsing and streaming.
+  - Added passive link discovery so Wi-Fi/Mobile IP, link speed, and signal always reflect live state even before pressing Start.
+
+### Kept & Verified
+- AdBlock Performance (24h blocked count, block rate %, session timer), Status Bar speed indicator, live notification settings.
+- Hybrid VPN Go DNS AdBlocker + Shizuku System Private DNS.
+- 3-state **NetCordon-style Shizuku Firewall** (**Allow** / **Soft Allow** / **Block**).
+- Persistent signing keystore (`SHA-256: AD:93:6F:F6:DC:D8:09:28:CF:5B:38:DF:F7:DC:DE:61:D8:24:7D:E2:7F:19:9D:26:68:77:BD:5F:C6:2D:8F:1D`) — installs directly over `v2.1.1`–`v2.5.0`.
+
 ## [v2.5.0] — 2026-12-28
 
 ### Added (AdBlock Performance, Status Bar Speed & Binding Boost Metrics)

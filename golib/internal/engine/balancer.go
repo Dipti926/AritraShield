@@ -117,9 +117,10 @@ func classify(err error) dialClass {
 		return dialClass{rep: repHostUnreachable}
 	case is(wsaeAddrNotAvail, syscall.EADDRNOTAVAIL), is(wsaeNetDown, syscall.ENETDOWN):
 		return dialClass{rep: repNetUnreachable, retry: true, linkDown: true}
-	case is(wsaeNetUnreach, syscall.ENETUNREACH):
+	case is(wsaeNetUnreach, syscall.ENETUNREACH), errors.Is(err, syscall.EPERM):
 		return dialClass{rep: repNetUnreachable, retry: true, linkDown: true}
-	case is(wsaeHostUnreach, syscall.EHOSTUNREACH), is(wsaeTimedOut, syscall.ETIMEDOUT):
+	case is(wsaeHostUnreach, syscall.EHOSTUNREACH), is(wsaeTimedOut, syscall.ETIMEDOUT),
+		errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
 		return dialClass{rep: repHostUnreachable, retry: true}
 	case is(wsaeConnRefused, syscall.ECONNREFUSED):
 		return dialClass{rep: repRefused}
@@ -165,7 +166,7 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, group str
 		tried[sl.key] = struct{}{}
 		d := net.Dialer{
 			LocalAddr: &net.TCPAddr{IP: sl.ip(f)},            // binding the source IP pins the flow to this NIC
-			Control:   nics.ForceEgress(sl.Index, f == Fam6), // and this forces egress even if the TUN's routes match
+			Control:   nics.ForceEgress(sl.Index, f == Fam6), // and this calls protect(fd) + android_setsocknetwork
 			Timeout:   b.ConnectTimeout,
 			KeepAlive: 30 * time.Second,
 		}
@@ -179,6 +180,7 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, group str
 			b.S.Fail(sl, f, b.FailCooldown)
 		} else if c.retry && ctx.Err() == nil { // not when the caller gave up: that says nothing about the link
 			b.S.Suspect(sl, f)
+			RecordEvent("WARN", "TCP", sl.Name+" dial failed for "+host+" — retrying other link")
 		}
 		rep, lastErr = c.rep, err
 		if !c.retry || ctx.Err() != nil {
