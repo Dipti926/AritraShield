@@ -71,14 +71,15 @@ type udpConn struct {
 
 func (c *udpConn) ID() stack.TransportEndpointID { return c.id }
 
-// setTCPOptions mirrors tun2socks' defaults: keepalive plus the stack's default buffer sizes.
+// setTCPOptions mirrors tun2socks' defaults with 2-minute keep-alive intervals so 5G/LTE modems
+// can enter RRC_IDLE sleep states during quiet periods.
 func setTCPOptions(s *stack.Stack, ep tcpip.Endpoint) {
 	ep.SocketOptions().SetKeepAlive(true)
-	idle := tcpip.KeepaliveIdleOption(60 * time.Second)
+	idle := tcpip.KeepaliveIdleOption(120 * time.Second)
 	ep.SetSockOpt(&idle)
-	interval := tcpip.KeepaliveIntervalOption(30 * time.Second)
+	interval := tcpip.KeepaliveIntervalOption(120 * time.Second)
 	ep.SetSockOpt(&interval)
-	ep.SetSockOptInt(tcpip.KeepaliveCountOption, 9)
+	ep.SetSockOptInt(tcpip.KeepaliveCountOption, 5)
 
 	var ss tcpip.TCPSendBufferSizeRangeOption
 	if err := s.TransportProtocolOption(header.TCPProtocolNumber, &ss); err == nil {

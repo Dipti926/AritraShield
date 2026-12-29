@@ -68,10 +68,10 @@ class DualVpnService : VpnService() {
         private const val CHANNEL_ID = "dual_network_lb_channel"
         private const val NOTIFICATION_ID = 3042
 
-        // Wait 45s after screen-off before releasing Cellular so brief glances don't thrash the modem.
-        private const val ECO_IDLE_GRACE_MS = 45_000L
-        // Throttle live notification updates to at most once every 4 seconds when screen is on.
-        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 4_000L
+        // Wait 30s after screen-off before releasing Cellular so brief glances don't thrash the modem.
+        private const val ECO_IDLE_GRACE_MS = 30_000L
+        // Throttle live notification updates to at most once every 5 seconds when screen is on.
+        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 5_000L
 
         @Volatile
         private var sharedNetworkManager: DualNetworkManager? = null
@@ -343,7 +343,9 @@ class DualVpnService : VpnService() {
             runCatching {
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("224.0.0.0"), 4))
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("255.255.255.255"), 32))
+                builder.excludeRoute(IpPrefix(InetAddress.getByName("169.254.0.0"), 16))
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("ff00::"), 8))
+                builder.excludeRoute(IpPrefix(InetAddress.getByName("fe80::"), 10))
             }
         }
 
@@ -448,8 +450,8 @@ class DualVpnService : VpnService() {
             manager?.notify(
                 NOTIFICATION_ID,
                 buildStaticNotification(
-                    title = "${snapshot.powerMode.label} · $linkLabel",
-                    text = "Background battery-saver mode active"
+                    title = "AritraShield · Eco Idle",
+                    text = "Primary link: $linkLabel · Battery-saver active"
                 )
             )
         }

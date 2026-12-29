@@ -331,6 +331,7 @@ class AritraShieldVpnService : VpnService() {
             runCatching {
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("224.0.0.0"), 4))
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("255.255.255.255"), 32))
+                builder.excludeRoute(IpPrefix(InetAddress.getByName("169.254.0.0"), 16))
             }
         }
 
@@ -348,6 +349,7 @@ class AritraShieldVpnService : VpnService() {
             builder.addDnsServer("2606:4700:4700::1111")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("ff00::"), 8))
+                builder.excludeRoute(IpPrefix(InetAddress.getByName("fe80::"), 10))
             }
         }
 
@@ -532,7 +534,7 @@ class AritraShieldVpnService : VpnService() {
                         )
                     }
                 }
-                delay(4000)
+                delay(5000)
             }
         }
     }

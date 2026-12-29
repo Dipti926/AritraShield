@@ -2,6 +2,29 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v3.0.0] — 2026-12-29
+
+### Improved (Zero-Waste `net-merge` Battery Architecture)
+- **Stretched Go engine probes & cellular keep-alives (`golib/internal/engine/probe.go`, `golib/internal/tun/forward.go`):**
+  - `probeEveryDown` / `probeEverySuspect`: stretched to **`60 s`**, power-save / cellular recovery to **`120 s` (2 minutes)**.
+  - `RunProbes` ticker: stretched from `2 s` → **`30 s`** (15× fewer wakeups; still wakes instantaneously on `probeWake` for link changes or real-traffic failures).
+  - TCP keep-alive: stretched `KeepaliveIdleOption` (`60 s` → **`120 s`**) and `KeepaliveIntervalOption` (`30 s` → **`120 s`**) so 5G/LTE modems drop cleanly into `RRC_IDLE` sleep states.
+- **Single-Connection Offload & Auto-Pause Merging (`DualNetworkManager.kt`):**
+  - Single lightweight flows (DNS, chat, mail, background sync) route strictly to **Wi-Fi** when Wi-Fi is healthy and unsaturated, keeping Cellular asleep until multiple concurrent flows or sustained bulk transfers (`>128 KB/s`) arrive.
+  - Added `isMergingAutoPaused()`: automatically bypasses weighted scheduling whenever fewer than two networks have verified internet connectivity.
+- **True 30 s Sleep-Aware Cellular Release & 5 s Notification Throttle (`DualVpnService.kt`, `AritraShieldVpnService.kt`):**
+  - Shortened `ECO_IDLE_GRACE_MS` from `45 s` → **`30 s`** before unregistering the secondary Cellular `NetworkCallback` on screen-off.
+  - Throttled active screen-on notification updates to **`5 s`** max in both VPN services; switched screen-off state to static `"AritraShield · Eco Idle"` with zero timer updates.
+- **Lazy NAT Cleanup (`TunPacketForwarder.kt`):**
+  - Stretched the low-frequency scheduled NAT sweep from `60 s` → **`180 s` (3 minutes)** and gated it on `packetsProcessedSinceSweep`, so zero work runs during silence.
+  - Added `lazyCleanupIfDue()` when new UDP flows open (at most once per 60 s).
+  - Passed `isLightweight = true` for DNS queries to keep them on Wi-Fi.
+- **Excluded Local Discovery & Link-Local Traffic (`DualVpnService.kt`, `AritraShieldVpnService.kt`):**
+  - Added Android 13+ route exclusions for `169.254.0.0/16` and `fe80::/10` alongside `224.0.0.0/4`, `255.255.255.255/32`, and `ff00::/8` so mDNS, SSDP, broadcasts, and local discovery never wake the proxy CPU.
+
+### Kept & Verified
+- All existing TCP/UDP forwarding, Force TCP/HTTP2, AdBlock, Shizuku firewall, buffer pooling, bounded thread pool, and `PowerMode` UI remain intact.
+
 ## [v2.9.0] — 2026-12-29
 
 ### Improved (Idle Battery Drain & 5G/Cellular Radio Optimization)

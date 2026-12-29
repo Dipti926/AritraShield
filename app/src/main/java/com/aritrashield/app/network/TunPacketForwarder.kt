@@ -58,7 +58,8 @@ class TunPacketForwarder(
         private const val UDP_IDLE_TIMEOUT_MS = 45_000L
         private const val TCP_IDLE_TIMEOUT_MS = 120_000L
         private const val TCP_HALF_CLOSE_TIMEOUT_MS = 60_000L
-        private const val SWEEP_INTERVAL_SECONDS = 60L
+        private const val SWEEP_INTERVAL_SECONDS = 180L // 3-minute low-frequency sweep only if packets moved
+        private const val LAZY_CLEANUP_MIN_INTERVAL_MS = 60_000L
 
         private const val TCP_CONNECT_TIMEOUT_MS = 8_000
         private const val UDP_SO_TIMEOUT_MS = 2_000
@@ -72,6 +73,8 @@ class TunPacketForwarder(
     }
 
     private val running = AtomicBoolean(false)
+    private val packetsProcessedSinceSweep = AtomicBoolean(false)
+    private val lastLazyCleanupMs = AtomicLong(0L)
     private val tunWriteLock = Any()
 
     private val inputStream = FileInputStream(tunFd.fileDescriptor)
@@ -244,8 +247,10 @@ class TunPacketForwarder(
         }
 
         val isDns = packet.dstPort == DNS_PORT
+        packetsProcessedSinceSweep.set(true)
+        lazyCleanupIfDue()
         val policy = resolvePolicyForFlow(packet)
-        val selected = networkManager.selectOutboundLink(policy)
+        val selected = networkManager.selectOutboundLink(policy, isLightweight = isDns)
         if (selected == null) {
             sendIcmpPortUnreachable(rawPacket, rawLen, packet)
             return
@@ -783,10 +788,25 @@ class TunPacketForwarder(
         }
     }
 
+    private fun lazyCleanupIfDue() {
+        val now = System.currentTimeMillis()
+        val last = lastLazyCleanupMs.get()
+        if (now - last < LAZY_CLEANUP_MIN_INTERVAL_MS) return
+        if (!lastLazyCleanupMs.compareAndSet(last, now)) return
+        sweepExpiredSessions(now)
+    }
+
     private fun reapIdleSessions() {
         if (!running.get()) return
+        // Only sweep if packets were actually processed since the last sweep.
+        if (!packetsProcessedSinceSweep.compareAndSet(true, false)) return
         if (udpSessions.isEmpty() && tcpSessions.isEmpty()) return
         val now = System.currentTimeMillis()
+        lastLazyCleanupMs.set(now)
+        sweepExpiredSessions(now)
+    }
+
+    private fun sweepExpiredSessions(now: Long) {
         udpSessions.values.forEach { session ->
             if (now - session.lastActiveMs.get() > session.idleTimeoutMs) {
                 session.close()

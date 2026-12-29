@@ -325,11 +325,44 @@ class DualNetworkManager(
     }
 
     /**
-     * Selects the next outbound [LinkType] using [scheduler] and returns its bound [Network].
+     * Auto-Pause merging: returns `true` whenever fewer than two networks have verified
+     * connectivity, allowing scheduling and adaptive weight calculations to sleep.
      */
-    fun selectOutboundLink(appPolicy: AppRoutingPolicy = AppRoutingPolicy.COMBINED): Pair<LinkType, Network>? {
+    fun isMergingAutoPaused(): Boolean =
+        !(isLinkUsable(LinkType.WIFI) && isLinkUsable(LinkType.CELLULAR))
+
+    /**
+     * Selects the next outbound [LinkType] using [scheduler] and returns its bound [Network].
+     *
+     * Implements `net-merge`-style **Single-Connection Offload**: when Wi-Fi is healthy and
+     * not saturated (at most 1 active flow and under bulk threshold), lightweight single
+     * connections stay on Wi-Fi so the 5G/LTE radio can remain asleep in RRC_IDLE.
+     */
+    fun selectOutboundLink(
+        appPolicy: AppRoutingPolicy = AppRoutingPolicy.COMBINED,
+        isLightweight: Boolean = false
+    ): Pair<LinkType, Network>? {
         val wifiReady = isLinkUsable(LinkType.WIFI)
         val cellReady = isLinkUsable(LinkType.CELLULAR)
+
+        // Single-Connection Offload: route light/single traffic strictly to Wi-Fi when healthy.
+        if (appPolicy == AppRoutingPolicy.COMBINED && wifiReady && !isHighThroughputActive()) {
+            val totalFlows = wifiActiveFlows.get() + cellActiveFlows.get()
+            if (isLightweight || (totalFlows <= 1 && scheduler.getMode() != RoutingMode.FAILOVER)) {
+                val wifiNet = getNetwork(LinkType.WIFI)
+                if (wifiNet != null) return LinkType.WIFI to wifiNet
+            }
+        }
+
+        // Auto-Pause: with fewer than 2 usable networks, skip weighted scheduling entirely.
+        if (appPolicy == AppRoutingPolicy.COMBINED && (!wifiReady || !cellReady)) {
+            return when {
+                wifiReady -> getNetwork(LinkType.WIFI)?.let { LinkType.WIFI to it }
+                cellReady -> getNetwork(LinkType.CELLULAR)?.let { LinkType.CELLULAR to it }
+                else -> null
+            }
+        }
+
         val chosen = scheduler.selectLink(
             wifiAvailable = wifiReady,
             cellularAvailable = cellReady,

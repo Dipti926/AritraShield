@@ -15,10 +15,10 @@ var probeTargets = [2][]string{
 
 const (
 	probeTimeout           = 1500 * time.Millisecond
-	probeEveryDown         = 5 * time.Second
-	probeEveryDownPowerSav = 30 * time.Second
-	probeEverySuspect      = 10 * time.Second
-	probeEverySuspectPS    = 30 * time.Second
+	probeEveryDown         = 60 * time.Second
+	probeEveryDownPowerSav = 120 * time.Second // 2 minutes minimum for cellular/power-save recovery
+	probeEverySuspect      = 60 * time.Second
+	probeEverySuspectPS    = 120 * time.Second
 )
 
 func probe(sl *Slot, f Family) (bool, int64) {
@@ -50,11 +50,10 @@ type probeJob struct {
 	f  Family
 }
 
-// RunProbes uses passive-first health monitoring: healthy links are NOT actively probed.
-// Probes only run for newly connected (unknown) links, dead links awaiting recovery, or
-// links experiencing repeated real-traffic failures.
+// RunProbes uses zero-waste passive-first health monitoring: healthy links are NOT actively probed
+// while traffic flows. The background ticker is stretched to 30s (and wakes instantly on probeWake).
 func (s *Scheduler) RunProbes(stop <-chan struct{}) {
-	t := time.NewTicker(2 * time.Second)
+	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	runDue := func() {
 		for _, j := range s.probeDue() {
