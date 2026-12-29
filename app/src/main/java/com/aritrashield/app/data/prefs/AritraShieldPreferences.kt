@@ -32,6 +32,7 @@ class AritraShieldPreferences(private val context: Context) {
         val SHOW_LIVE_NOTIFICATION = booleanPreferencesKey("show_live_notification")
         val BLOCK_QUIC = booleanPreferencesKey("block_quic")
         val BYPASSED_PACKAGES = stringSetPreferencesKey("bypassed_packages")
+        val KEEP_CELLULAR_STANDBY_SCREEN_OFF = booleanPreferencesKey("keep_cellular_standby_screen_off")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->

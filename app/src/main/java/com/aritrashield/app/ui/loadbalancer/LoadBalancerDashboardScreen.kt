@@ -52,14 +52,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aritrashield.app.network.CellularSleepWarning
 import com.aritrashield.app.network.DualNetworkState
 import com.aritrashield.app.network.LinkStatus
 import com.aritrashield.app.network.LinkTelemetry
 import com.aritrashield.app.network.LinkType
+import com.aritrashield.app.network.PowerMode
 import com.aritrashield.app.network.RoutingMode
 import com.aritrashield.app.network.SpeedTestPhase
 import com.aritrashield.app.network.SpeedTestResult
@@ -80,9 +86,28 @@ fun LoadBalancerDashboardScreen(
     onRunSpeedTest: () -> Unit,
     onOpenAppRouting: () -> Unit,
     onDismissCellularWarning: () -> Unit,
+    onToggleKeepCellularStandby: (Boolean) -> Unit = {},
+    onUiVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Pause live telemetry polling automatically when the UI leaves STARTED state.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> onUiVisibilityChanged(true)
+                Lifecycle.Event.ON_STOP -> onUiVisibilityChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onUiVisibilityChanged(false)
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
