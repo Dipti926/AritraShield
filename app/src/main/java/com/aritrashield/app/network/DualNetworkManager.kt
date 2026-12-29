@@ -53,6 +53,13 @@ class DualNetworkManager(
         private const val CELLULAR_ACQUIRE_TIMEOUT_MS = 8_000L
         private const val TELEMETRY_INTERVAL_MS = 2_000L
         private const val ADAPTIVE_REWEIGHT_INTERVAL_MS = 10_000L
+
+        // Demand-driven Eco Boost spillover thresholds
+        private const val WIFI_HEALTHY_RTT_MS = 120
+        private const val WIFI_LAG_SPILLOVER_RTT_MS = 150
+        private const val SPILLOVER_STREAM_THRESHOLD = 4
+        private const val WIFI_SATURATION_BPS = 512L * 1024L // 512 KB/s
+        private const val SPILLOVER_COOLDOWN_MS = 18_000L // 18s cool-down before returning 100% to Wi-Fi
     }
 
     private val appContext = context.applicationContext
@@ -87,6 +94,14 @@ class DualNetworkManager(
     private var ecoIdleActive: Boolean = false
     @Volatile
     private var keepCellularStandbyScreenOff: Boolean = false
+    @Volatile
+    private var boostProfile: BoostProfile = BoostProfile.ECO_BOOST
+
+    // Lock-free spillover tracking (avoids synchronized/Mutex on packet hot path)
+    private val spilloverUntilMs = AtomicLong(0L)
+    private val lastWifiThroughputBps = AtomicLong(0L)
+    private val lastCellThroughputBps = AtomicLong(0L)
+    private val spilloverActiveFlag = AtomicBoolean(false)
 
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var cellularCallback: ConnectivityManager.NetworkCallback? = null
@@ -331,12 +346,58 @@ class DualNetworkManager(
     fun isMergingAutoPaused(): Boolean =
         !(isLinkUsable(LinkType.WIFI) && isLinkUsable(LinkType.CELLULAR))
 
+    fun setBoostProfile(profile: BoostProfile) {
+        boostProfile = profile
+        if (profile == BoostProfile.ECO_BOOST) {
+            spilloverUntilMs.set(0L)
+            spilloverActiveFlag.set(false)
+        } else {
+            spilloverActiveFlag.set(true)
+        }
+        publishState()
+    }
+
+    fun getBoostProfile(): BoostProfile = boostProfile
+
     /**
-     * Selects the next outbound [LinkType] using [scheduler] and returns its bound [Network].
-     *
-     * Implements `net-merge`-style **Single-Connection Offload**: when Wi-Fi is healthy and
-     * not saturated (at most 1 active flow and under bulk threshold), lightweight single
-     * connections stay on Wi-Fi so the 5G/LTE radio can remain asleep in RRC_IDLE.
+     * Marks a Wi-Fi timeout or connection error so [BoostProfile.ECO_BOOST] immediately spills
+     * new connections over to Cellular and holds spillover for the 18 s cool-down window.
+     */
+    fun recordWifiFailure() {
+        val now = System.currentTimeMillis()
+        spilloverUntilMs.set(now + SPILLOVER_COOLDOWN_MS)
+        spilloverActiveFlag.set(true)
+    }
+
+    fun isSpilloverActive(): Boolean = shouldSpilloverToCellular(System.currentTimeMillis())
+
+    private fun shouldSpilloverToCellular(nowMs: Long): Boolean {
+        if (boostProfile == BoostProfile.MAX_SPEED) {
+            spilloverActiveFlag.set(true)
+            return true
+        }
+        val wifiRtt = wifiLatencyMs.get()
+        val totalFlows = wifiActiveFlows.get() + cellActiveFlows.get()
+        val wifiBps = lastWifiThroughputBps.get()
+
+        val highLatency = wifiRtt > WIFI_LAG_SPILLOVER_RTT_MS
+        val saturated = totalFlows >= SPILLOVER_STREAM_THRESHOLD && wifiBps >= WIFI_SATURATION_BPS
+
+        if (highLatency || saturated) {
+            spilloverUntilMs.set(nowMs + SPILLOVER_COOLDOWN_MS)
+            spilloverActiveFlag.set(true)
+            return true
+        }
+
+        val until = spilloverUntilMs.get()
+        val active = nowMs < until && (wifiRtt !in 1 until WIFI_HEALTHY_RTT_MS || totalFlows >= 2)
+        spilloverActiveFlag.set(active)
+        return active
+    }
+
+    /**
+     * Selects the next outbound [LinkType] using demand-driven **Eco Boost spillover** (default)
+     * or always-on **Max Speed** dual-link splitting. Lock-free on the hot path.
      */
     fun selectOutboundLink(
         appPolicy: AppRoutingPolicy = AppRoutingPolicy.COMBINED,
@@ -345,15 +406,6 @@ class DualNetworkManager(
         val wifiReady = isLinkUsable(LinkType.WIFI)
         val cellReady = isLinkUsable(LinkType.CELLULAR)
 
-        // Single-Connection Offload: route light/single traffic strictly to Wi-Fi when healthy.
-        if (appPolicy == AppRoutingPolicy.COMBINED && wifiReady && !isHighThroughputActive()) {
-            val totalFlows = wifiActiveFlows.get() + cellActiveFlows.get()
-            if (isLightweight || (totalFlows <= 1 && scheduler.getMode() != RoutingMode.FAILOVER)) {
-                val wifiNet = getNetwork(LinkType.WIFI)
-                if (wifiNet != null) return LinkType.WIFI to wifiNet
-            }
-        }
-
         // Auto-Pause: with fewer than 2 usable networks, skip weighted scheduling entirely.
         if (appPolicy == AppRoutingPolicy.COMBINED && (!wifiReady || !cellReady)) {
             return when {
@@ -361,6 +413,17 @@ class DualNetworkManager(
                 cellReady -> getNetwork(LinkType.CELLULAR)?.let { LinkType.CELLULAR to it }
                 else -> null
             }
+        }
+
+        // Eco Boost (Default): route 100% of flows through Wi-Fi while healthy & below saturation
+        // so the 5G/LTE modem remains asleep in RRC_IDLE.
+        if (appPolicy == AppRoutingPolicy.COMBINED &&
+            wifiReady &&
+            boostProfile == BoostProfile.ECO_BOOST &&
+            (isLightweight || !shouldSpilloverToCellular(System.currentTimeMillis()))
+        ) {
+            val wifiNet = getNetwork(LinkType.WIFI)
+            if (wifiNet != null) return LinkType.WIFI to wifiNet
         }
 
         val chosen = scheduler.selectLink(
@@ -644,12 +707,17 @@ class DualNetworkManager(
         prevCellRx = curCellRx
         prevCellTx = curCellTx
 
+        lastWifiThroughputBps.set(wifiDownBps + wifiUpBps)
+        lastCellThroughputBps.set(cellDownBps + cellUpBps)
+
         val wifiUsable = isLinkUsable(LinkType.WIFI)
         val cellUsable = isLinkUsable(LinkType.CELLULAR)
+        val spilloverActive = !ecoIdleActive && shouldSpilloverToCellular(nowMs)
 
         // Update auto-adaptive weights passively from real traffic every 10 s when active.
         if (scheduler.getMode() == RoutingMode.AUTO_ADAPTIVE &&
             !ecoIdleActive &&
+            !isMergingAutoPaused() &&
             (nowMs - lastAdaptiveUpdateMs) >= ADAPTIVE_REWEIGHT_INTERVAL_MS &&
             (wifiDownBps + wifiUpBps + cellDownBps + cellUpBps) > 0L
         ) {
@@ -664,7 +732,11 @@ class DualNetworkManager(
             )
         }
 
-        val effectiveWifiWeight = scheduler.getEffectiveWifiWeightPercent(wifiUsable, cellUsable)
+        val effectiveWifiWeight = if (boostProfile == BoostProfile.ECO_BOOST && !spilloverActive && wifiUsable) {
+            100
+        } else {
+            scheduler.getEffectiveWifiWeightPercent(wifiUsable, cellUsable)
+        }
         val effectiveCellWeight = (100 - effectiveWifiWeight).coerceIn(0, 100)
         val powerMode = if (ecoIdleActive) PowerMode.ECO_IDLE else PowerMode.ACTIVE_DUAL_LINK
 
@@ -686,6 +758,8 @@ class DualNetworkManager(
         _state.update { prev ->
             prev.copy(
                 routingMode = scheduler.getMode(),
+                boostProfile = boostProfile,
+                isSpilloverActive = spilloverActive,
                 powerMode = powerMode,
                 keepCellularStandbyScreenOff = keepCellularStandbyScreenOff,
                 manualWifiWeightPercent = scheduler.getManualWifiWeight(),

@@ -33,6 +33,7 @@ class AritraShieldPreferences(private val context: Context) {
         val BLOCK_QUIC = booleanPreferencesKey("block_quic")
         val BYPASSED_PACKAGES = stringSetPreferencesKey("bypassed_packages")
         val KEEP_CELLULAR_STANDBY_SCREEN_OFF = booleanPreferencesKey("keep_cellular_standby_screen_off")
+        val BOOST_PROFILE = stringPreferencesKey("boost_profile")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -97,6 +98,12 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.KEEP_CELLULAR_STANDBY_SCREEN_OFF] ?: false
     }
 
+    val boostProfile: Flow<com.aritrashield.app.network.BoostProfile> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.BOOST_PROFILE] ?: com.aritrashield.app.network.BoostProfile.ECO_BOOST.name
+        runCatching { com.aritrashield.app.network.BoostProfile.valueOf(raw) }
+            .getOrDefault(com.aritrashield.app.network.BoostProfile.ECO_BOOST)
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -142,6 +149,10 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setKeepCellularStandbyScreenOff(enabled: Boolean) {
         context.dataStore.edit { it[Keys.KEEP_CELLULAR_STANDBY_SCREEN_OFF] = enabled }
+    }
+
+    suspend fun setBoostProfile(profile: com.aritrashield.app.network.BoostProfile) {
+        context.dataStore.edit { it[Keys.BOOST_PROFILE] = profile.name }
     }
 
     suspend fun toggleBypassedPackage(pkg: String, bypassed: Boolean) {

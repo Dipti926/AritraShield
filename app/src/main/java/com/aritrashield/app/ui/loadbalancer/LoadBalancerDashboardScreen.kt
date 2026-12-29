@@ -60,6 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import com.aritrashield.app.network.BoostProfile
 import com.aritrashield.app.network.CellularSleepWarning
 import com.aritrashield.app.network.DualNetworkState
 import com.aritrashield.app.network.LinkStatus
@@ -87,6 +91,7 @@ fun LoadBalancerDashboardScreen(
     onOpenAppRouting: () -> Unit,
     onDismissCellularWarning: () -> Unit,
     onToggleKeepCellularStandby: (Boolean) -> Unit = {},
+    onSelectBoostProfile: (BoostProfile) -> Unit = {},
     onUiVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -195,6 +200,66 @@ fun LoadBalancerDashboardScreen(
                     icon = Icons.Rounded.CellTower,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        // Eco Boost (Default) vs Max Speed Profile Selector
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Radio Power Profile",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        if (state.boostProfile == BoostProfile.ECO_BOOST && state.isSpilloverActive) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.tertiaryContainer
+                            ) {
+                                Text(
+                                    text = "Spillover Active",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        val profiles = BoostProfile.entries
+                        profiles.forEachIndexed { index, profile ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = profiles.size),
+                                onClick = { onSelectBoostProfile(profile) },
+                                selected = state.boostProfile == profile,
+                                label = {
+                                    Text(
+                                        text = profile.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        text = state.boostProfile.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 

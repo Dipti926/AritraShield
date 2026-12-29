@@ -210,6 +210,7 @@ fun AritraShieldRoot(
                     },
                     onDismissCellularWarning = loadBalancerViewModel::dismissCellularSleepWarning,
                     onToggleKeepCellularStandby = loadBalancerViewModel::setKeepCellularStandbyScreenOff,
+                    onSelectBoostProfile = loadBalancerViewModel::selectBoostProfile,
                     onUiVisibilityChanged = loadBalancerViewModel::setUiVisible
                 )
             }

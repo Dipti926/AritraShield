@@ -62,8 +62,8 @@ class DualVpnService : VpnService() {
 
         private const val TUN_IPV4 = "10.0.0.2"
         private const val TUN_IPV6 = "fd00::2"
-        // 1400 avoids packet fragmentation & MTU black holes across cellular 464XLAT/CLAT and PPPoE Wi-Fi.
-        private const val TUN_MTU = 1400
+        // 1420 minimizes packet count/syscalls during video streaming while avoiding 464XLAT fragmentation.
+        private const val TUN_MTU = 1420
 
         private const val CHANNEL_ID = "dual_network_lb_channel"
         private const val NOTIFICATION_ID = 3042
@@ -344,6 +344,8 @@ class DualVpnService : VpnService() {
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("224.0.0.0"), 4))
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("255.255.255.255"), 32))
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("169.254.0.0"), 16))
+                builder.excludeRoute(IpPrefix(InetAddress.getByName("192.168.0.0"), 16))
+                builder.excludeRoute(IpPrefix(InetAddress.getByName("172.16.0.0"), 12))
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("ff00::"), 8))
                 builder.excludeRoute(IpPrefix(InetAddress.getByName("fe80::"), 10))
             }

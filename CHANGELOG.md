@@ -2,6 +2,26 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v3.1.0] — 2026-12-29
+
+### Improved (Active Battery Drain — Everyday Browsing & Streaming)
+- **Demand-Driven Eco Boost Spillover Bonding (`DualNetworkManager.kt`, `NetworkModels.kt`):**
+  - **Eco Boost (Default):** Routes **100%** of active flows through **Wi-Fi** while Wi-Fi is healthy (`RTT < 120 ms`, no timeouts) and unsaturated, letting the 5G/LTE modem sleep in `RRC_IDLE` during everyday browsing and video streaming.
+  - **Spillover Trigger:** Automatically spills new concurrent flows to Cellular only when Wi-Fi latency spikes (`>150 ms`), a Wi-Fi connection fails/times out (`recordWifiFailure()`), OR active streams reach **`>= 4`** with saturated Wi-Fi throughput (`>= 512 KB/s`).
+  - **18 s Cool-Down:** Returns 100% of new flows to Wi-Fi once load drops back down for `18 s` so the 5G radio sleeps without thrashing.
+  - Added **Eco Boost** vs **Max Speed** segmented selector card (with live `Spillover Active` pill) persisted in DataStore (`AritraShieldPreferences.kt`).
+- **Lean 2-Thread NIO `Selector` + Direct Off-Heap Buffer Forwarder (`TunPacketForwarder.kt`):**
+  - Replaced the multi-thread `ThreadPoolExecutor` (up to 64 blocking threads) with **1 blocking TUN reader thread** (`FileInputStream.read()` at 0% idle CPU) + **1 single non-blocking Java NIO `Selector` thread** managing all active TCP `SocketChannel` and UDP `DatagramChannel` instances.
+  - Always calls `iterator.remove()` on processed `SelectionKey`s to prevent `Selector` busy-spinning.
+  - Replaced per-packet heap allocations with a capped pool of reusable **`ByteBuffer.allocateDirect()`** off-heap buffers (`MAX_POOLED_DIRECT_BUFFERS = 32`).
+  - Discards bare pure TCP ACK packets (no payload, no `SYN`/`FIN`/`RST`) early on the hot path and runs lazy NAT cleanup inside the selector loop (max every 3 minutes when packets moved — zero timer threads).
+- **MTU `1420` & Smart LAN Split-Tunneling (`DualVpnService.kt`, `AritraShieldVpnService.kt`):**
+  - Raised `DualVpnService` TUN MTU to **`1420`** to reduce packet count and syscall overhead during video streaming while avoiding 464XLAT fragmentation.
+  - Added RFC 1918 local LAN exclusions (`192.168.0.0/16`, `172.16.0.0/12`) alongside multicast/broadcast/link-local routes (`224.0.0.0/4`, `255.255.255.255/32`, `169.254.0.0/16`, `ff00::/8`, `fe80::/10`) on Android 13+.
+
+### Kept & Verified
+- All existing VPN forwarding, Force TCP/HTTP2, AdBlock (UDP:53-only `O(1)` lookup), and Shizuku firewall features remain intact.
+
 ## [v3.0.0] — 2026-12-29
 
 ### Improved (Zero-Waste `net-merge` Battery Architecture)

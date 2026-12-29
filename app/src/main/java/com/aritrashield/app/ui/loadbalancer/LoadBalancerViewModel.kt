@@ -86,6 +86,11 @@ class LoadBalancerViewModel(application: Application) : AndroidViewModel(applica
             }
         }
         viewModelScope.launch {
+            preferences.boostProfile.collect { profile ->
+                networkManager.setBoostProfile(profile)
+            }
+        }
+        viewModelScope.launch {
             networkManager.state.collect { state ->
                 if (state.isRunning && state.sessionStartTimeMs > 0L) {
                     startConnectionTimer(state.sessionStartTimeMs)
@@ -123,6 +128,13 @@ class LoadBalancerViewModel(application: Application) : AndroidViewModel(applica
 
     fun selectRoutingMode(mode: RoutingMode) {
         networkManager.setRoutingMode(mode)
+    }
+
+    fun selectBoostProfile(profile: com.aritrashield.app.network.BoostProfile) {
+        networkManager.setBoostProfile(profile)
+        viewModelScope.launch {
+            preferences.setBoostProfile(profile)
+        }
     }
 
     fun updateWifiWeightPercent(percent: Int) {

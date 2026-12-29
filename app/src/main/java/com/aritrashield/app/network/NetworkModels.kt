@@ -82,6 +82,20 @@ data class CellularSleepWarning(
 )
 
 /**
+ * Active radio power profile for everyday browsing & streaming.
+ */
+enum class BoostProfile(val label: String, val description: String) {
+    ECO_BOOST(
+        label = "Eco Boost",
+        description = "Wi-Fi first; spills over to Cellular only under heavy load (≥4 streams) or Wi-Fi lag (>150 ms)."
+    ),
+    MAX_SPEED(
+        label = "Max Speed",
+        description = "Always-on simultaneous Wi-Fi + Cellular splitting for peak throughput."
+    )
+}
+
+/**
  * Current radio & battery power mode of the dual-network engine.
  */
 enum class PowerMode(val label: String) {
@@ -97,6 +111,8 @@ data class DualNetworkState(
     val isStarting: Boolean = false,
     val sessionStartTimeMs: Long = 0L,
     val routingMode: RoutingMode = RoutingMode.WEIGHTED,
+    val boostProfile: BoostProfile = BoostProfile.ECO_BOOST,
+    val isSpilloverActive: Boolean = false,
     val powerMode: PowerMode = PowerMode.ACTIVE_DUAL_LINK,
     val keepCellularStandbyScreenOff: Boolean = false,
     val manualWifiWeightPercent: Int = 70,

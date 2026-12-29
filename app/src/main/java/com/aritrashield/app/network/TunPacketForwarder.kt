@@ -1,52 +1,45 @@
 package com.aritrashield.app.network
 
+import android.net.Network
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.io.OutputStream
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Socket
-import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
+import java.nio.channels.DatagramChannel
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
+import java.nio.channels.SocketChannel
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 /**
- * High-throughput, pure-Kotlin user-space IPv4/IPv6 TCP and UDP packet forwarder
- * modeled after `net-merge`'s per-flow socket binding and Happy Eyeballs design.
+ * Ultra-lean, 2-thread Java NIO packet forwarder for [DualVpnService]:
  *
- * Key invariants:
- * - **Per-flow interface binding:** Each 5-tuple flow binds ONE outbound socket to either
- *   Wi-Fi or Cellular via `vpnService.protect(socket)` + `network.bindSocket(socket)` BEFORE
- *   `connect()`/`send()`. Packets of a flow are never split across interfaces.
- * - **Zero `Dispatchers.IO` starvation:** Uses a dedicated daemon thread pool so concurrent
- *   browser/YouTube sockets cannot starve the coroutine pool or main thread.
- * - **Strictly ordered TCP uplink:** `clientNextExpectedSeq` advances synchronously in order
- *   on receipt and payloads are written sequentially via a per-session queue (never raced
- *   across parallel coroutines).
- * - **Happy Eyeballs IPv6 & QUIC fallback:** Rejects IPv6 SYNs with instant `RST` (and IPv6
- *   UDP with ICMPv6 Port Unreachable) whenever not all usable links have global IPv6, and
- *   emits ICMP Port Unreachable when UDP:443 (QUIC) is rejected so apps switch immediately to TCP.
- * - **DNS resilience:** Uses short-lived UDP:53 sockets with automatic failover to the
- *   alternate healthy link if the primary link fails.
+ * - **Thread 1 (`dual-tun-reader`):** Blocking `FileInputStream.read()` on the TUN fd — sleeps
+ *   at 0% CPU in the OS kernel when no packets arrive.
+ * - **Thread 2 (`dual-tun-selector`):** Single non-blocking [Selector] multiplexing ALL active
+ *   TCP [SocketChannel] and UDP [DatagramChannel] instances (`OP_CONNECT`, `OP_READ`, `OP_WRITE`).
+ *   Always calls `iterator.remove()` on processed keys so `selector.select()` never busy-spins.
+ * - **Off-heap direct buffer pool:** Reuses `ByteBuffer.allocateDirect()` buffers to eliminate
+ *   per-packet JVM heap allocations and GC CPU spikes during video streaming.
+ * - **Zero coroutines / zero per-packet thread launches.**
+ * - **Pure TCP ACK discard:** Drops bare ACKs (no payload, no SYN/FIN/RST) early on the hot path.
+ * - **Lock-free counters:** Records bytes/RTT via atomics inside [DualNetworkManager].
  */
 class TunPacketForwarder(
     private val vpnService: VpnService,
     private val tunFd: ParcelFileDescriptor,
     private val networkManager: DualNetworkManager,
     private val appPolicyResolver: (uid: Int) -> AppRoutingPolicy,
-    private val mtu: Int = 1400,
+    private val mtu: Int = 1420,
     private val blockQuic: Boolean = false
 ) {
     companion object {
@@ -58,107 +51,104 @@ class TunPacketForwarder(
         private const val UDP_IDLE_TIMEOUT_MS = 45_000L
         private const val TCP_IDLE_TIMEOUT_MS = 120_000L
         private const val TCP_HALF_CLOSE_TIMEOUT_MS = 60_000L
-        private const val SWEEP_INTERVAL_SECONDS = 180L // 3-minute low-frequency sweep only if packets moved
-        private const val LAZY_CLEANUP_MIN_INTERVAL_MS = 60_000L
+        private const val LAZY_CLEANUP_INTERVAL_MS = 180_000L
 
-        private const val TCP_CONNECT_TIMEOUT_MS = 8_000
-        private const val UDP_SO_TIMEOUT_MS = 2_000
-        private const val TCP_SO_TIMEOUT_MS = 2_000
+        private const val MAX_POOLED_DIRECT_BUFFERS = 32
         private const val SOCKET_BUFFER_BYTES = 256 * 1024
-        private const val MAX_POOLED_BUFFERS = 64
-
-        // Clamp segment payloads safely below MTU 1400 (IPv4 header 20 + TCP 20 = 40; IPv6 40 + 20 = 60)
-        private const val MAX_TCP_MSS_IPV4 = 1360
-        private const val MAX_TCP_MSS_IPV6 = 1340
+        private const val MAX_TCP_MSS_IPV4 = 1380
+        private const val MAX_TCP_MSS_IPV6 = 1360
     }
 
     private val running = AtomicBoolean(false)
-    private val packetsProcessedSinceSweep = AtomicBoolean(false)
-    private val lastLazyCleanupMs = AtomicLong(0L)
     private val tunWriteLock = Any()
 
     private val inputStream = FileInputStream(tunFd.fileDescriptor)
     private val outputStream = FileOutputStream(tunFd.fileDescriptor)
 
-    private val tcpSessions = ConcurrentHashMap<FlowKey, TcpSession>()
-    private val udpSessions = ConcurrentHashMap<FlowKey, UdpSession>()
+    private val selector: Selector = Selector.open()
+    private val pendingCommands = ConcurrentLinkedQueue<() -> Unit>()
 
-    // Reusable ByteArray pool to eliminate per-packet GC churn on active transfers.
-    private val bufferPoolLock = Any()
-    private val bufferPool = ArrayDeque<ByteArray>(MAX_POOLED_BUFFERS)
-    private val poolBufferSize = maxOf(mtu, 2048)
+    private val tcpSessions = ConcurrentHashMap<FlowKey, TcpNioSession>()
+    private val udpSessions = ConcurrentHashMap<FlowKey, UdpNioSession>()
 
-    private fun borrowBuffer(): ByteArray = synchronized(bufferPoolLock) {
-        bufferPool.pollFirst()
-    } ?: ByteArray(poolBufferSize)
+    private val packetsSinceCleanup = AtomicBoolean(false)
+    private val lastCleanupMs = AtomicLong(0L)
 
-    private fun recycleBuffer(buf: ByteArray) {
-        if (buf.size != poolBufferSize) return
-        synchronized(bufferPoolLock) {
-            if (bufferPool.size < MAX_POOLED_BUFFERS) {
-                bufferPool.addLast(buf)
-            }
-        }
-    }
+    // Reusable pool of off-heap direct ByteBuffers to avoid GC spikes during video streaming.
+    private val directPool = ArrayDeque<ByteBuffer>(MAX_POOLED_DIRECT_BUFFERS)
+    private val directBufSize = maxOf(mtu, 2048)
 
-    // Bounded IO pool with core thread timeout so idle threads exit to 0 during device sleep.
-    private val ioExecutor = java.util.concurrent.ThreadPoolExecutor(
-        4,
-        64,
-        30L,
-        TimeUnit.SECONDS,
-        java.util.concurrent.SynchronousQueue(),
-        { runnable -> Thread(runnable, "dual-tun-io").apply { isDaemon = true } },
-        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
-    ).apply { allowCoreThreadTimeOut(true) }
-    private val reaperExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
-        Thread(runnable, "dual-tun-reaper").apply { isDaemon = true }
-    }
     private var readerThread: Thread? = null
+    private var selectorThread: Thread? = null
 
     private val maxTcpPayloadIpv4 = (mtu - IpPacketParser.IPV4_HEADER_MIN_LEN - IpPacketParser.TCP_HEADER_MIN_LEN)
         .coerceIn(536, MAX_TCP_MSS_IPV4)
     private val maxTcpPayloadIpv6 = (mtu - IpPacketParser.IPV6_HEADER_LEN - IpPacketParser.TCP_HEADER_MIN_LEN)
         .coerceIn(536, MAX_TCP_MSS_IPV6)
 
+    // Single reusable scratch arrays owned exclusively by the single selector thread.
+    private val selectorReadArray = ByteArray(directBufSize)
+    private val selectorReadBuffer: ByteBuffer = ByteBuffer.allocateDirect(directBufSize)
+
+    private fun borrowDirectBuffer(): ByteBuffer {
+        val buf = directPool.pollFirst() ?: ByteBuffer.allocateDirect(directBufSize)
+        buf.clear()
+        return buf
+    }
+
+    private fun recycleDirectBuffer(buf: ByteBuffer) {
+        if (!buf.isDirect || buf.capacity() != directBufSize) return
+        if (directPool.size < MAX_POOLED_DIRECT_BUFFERS) {
+            buf.clear()
+            directPool.addLast(buf)
+        }
+    }
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        selectorThread = Thread(::selectorLoop, "dual-tun-selector").apply {
+            isDaemon = true
+            start()
+        }
         readerThread = Thread(::readLoop, "dual-tun-reader").apply {
             isDaemon = true
             start()
         }
-        reaperExecutor.scheduleWithFixedDelay(
-            ::reapIdleSessions,
-            SWEEP_INTERVAL_SECONDS,
-            SWEEP_INTERVAL_SECONDS,
-            TimeUnit.SECONDS
-        )
-        Log.i(TAG, "Started net-merge-style TUN forwarder (MTU=$mtu, mssV4=$maxTcpPayloadIpv4, mssV6=$maxTcpPayloadIpv6)")
+        Log.i(TAG, "Started 2-thread NIO Selector TUN forwarder (MTU=$mtu)")
     }
 
-    /**
-     * Stops reading, closes all active TCP/UDP sockets, shuts down executors, and releases streams.
-     */
     fun stop() {
         if (!running.compareAndSet(true, false)) return
 
         runCatching { inputStream.close() }
         runCatching { outputStream.close() }
-
         readerThread?.interrupt()
         readerThread = null
 
-        tcpSessions.values.forEach { it.close() }
-        tcpSessions.clear()
+        pendingCommands.clear()
+        runCatching { selector.wakeup() }
+        selectorThread?.join(500L)
+        selectorThread = null
 
-        udpSessions.values.forEach { it.close() }
+        tcpSessions.values.forEach { it.closeOnSelector() }
+        tcpSessions.clear()
+        udpSessions.values.forEach { it.closeOnSelector() }
         udpSessions.clear()
 
-        reaperExecutor.shutdownNow()
-        ioExecutor.shutdownNow()
-        synchronized(bufferPoolLock) { bufferPool.clear() }
-        Log.i(TAG, "Stopped TUN forwarder")
+        runCatching { selector.close() }
+        directPool.clear()
+        Log.i(TAG, "Stopped NIO Selector TUN forwarder")
     }
+
+    private fun enqueueSelectorCommand(command: () -> Unit) {
+        if (!running.get()) return
+        pendingCommands.add(command)
+        selector.wakeup()
+    }
+
+    // -------------------------------------------------------------------------
+    // Thread 1: Blocking TUN Reader (0% CPU when idle in OS kernel)
+    // -------------------------------------------------------------------------
 
     private fun readLoop() {
         val buffer = ByteArray(maxOf(mtu, 4096))
@@ -172,6 +162,13 @@ class TunPacketForwarder(
             if (length <= 0) continue
 
             val parsed = IpPacketParser.parse(buffer, length) ?: continue
+
+            // Fast path: discard pure TCP ACK packets with no payload and no control flags.
+            if (parsed.isTcp && parsed.payloadLength == 0 && !parsed.isSyn && !parsed.isFin && !parsed.isRst) {
+                continue
+            }
+
+            packetsSinceCleanup.set(true)
             val payloadCopy = if (parsed.payloadLength > 0) {
                 buffer.copyOfRange(parsed.payloadOffset, parsed.payloadOffset + parsed.payloadLength)
             } else {
@@ -179,8 +176,63 @@ class TunPacketForwarder(
             }
 
             when {
-                parsed.isUdp -> handleUdpPacket(parsed, payloadCopy, buffer, length)
-                parsed.isTcp -> handleTcpPacket(parsed, payloadCopy)
+                parsed.isUdp -> {
+                    val rawCopy = if (parsed.ipVersion == 6 || parsed.dstPort == QUIC_PORT) {
+                        buffer.copyOfRange(0, length)
+                    } else {
+                        IpPacketParser.EMPTY_BYTES
+                    }
+                    enqueueSelectorCommand { handleUdpPacket(parsed, payloadCopy, rawCopy, length) }
+                }
+                parsed.isTcp -> {
+                    enqueueSelectorCommand { handleTcpPacket(parsed, payloadCopy) }
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Thread 2: Single Non-Blocking NIO Selector (no busy-spin, iterator.remove())
+    // -------------------------------------------------------------------------
+
+    private fun selectorLoop() {
+        while (running.get()) {
+            drainPendingCommands()
+            lazyCleanupIfDue()
+
+            val readyCount = try {
+                selector.select()
+            } catch (_: IOException) {
+                if (!running.get()) break
+                continue
+            } catch (_: Exception) {
+                if (!running.get()) break
+                continue
+            }
+
+            if (readyCount <= 0) continue
+
+            val iterator = selector.selectedKeys().iterator()
+            while (iterator.hasNext()) {
+                val key = iterator.next()
+                // Always remove processed key to prevent Selector busy-spinning.
+                iterator.remove()
+
+                if (!key.isValid) continue
+                val attachment = key.attachment()
+                when (attachment) {
+                    is TcpNioSession -> handleTcpSelectionKey(key, attachment)
+                    is UdpNioSession -> handleUdpSelectionKey(key, attachment)
+                }
+            }
+        }
+    }
+
+    private fun drainPendingCommands() {
+        while (true) {
+            val cmd = pendingCommands.poll() ?: break
+            runCatching { cmd() }.onFailure {
+                Log.d(TAG, "Selector command error: ${it.message}")
             }
         }
     }
@@ -188,15 +240,13 @@ class TunPacketForwarder(
     private fun writeToTun(packet: ByteArray) {
         if (!running.get()) return
         synchronized(tunWriteLock) {
-            runCatching {
-                outputStream.write(packet)
-            }.onFailure {
-                if (running.get()) Log.w(TAG, "TUN write failed: ${it.message}")
-            }
+            runCatching { outputStream.write(packet) }
+                .onFailure { if (running.get()) Log.w(TAG, "TUN write failed: ${it.message}") }
         }
     }
 
     private fun sendIcmpPortUnreachable(rawPacket: ByteArray, rawLen: Int, parsed: ParsedPacket) {
+        if (rawPacket.isEmpty()) return
         val icmp = IpPacketParser.buildIcmpPortUnreachable(
             originalPacket = rawPacket,
             originalLength = rawLen,
@@ -215,7 +265,7 @@ class TunPacketForwarder(
     }
 
     // -------------------------------------------------------------------------
-    // UDP Forwarding (with DNS failover & immediate QUIC/IPv6 fallback)
+    // UDP (Non-Blocking DatagramChannel on single Selector)
     // -------------------------------------------------------------------------
 
     private fun handleUdpPacket(
@@ -224,15 +274,10 @@ class TunPacketForwarder(
         rawPacket: ByteArray,
         rawLen: Int
     ) {
-        // Happy Eyeballs: if not all usable links support IPv6, answer ICMPv6 Port Unreachable
-        // immediately so QUIC and DNS fall back to IPv4 without hanging.
         if (packet.ipVersion == 6 && !networkManager.isIpv6Allowed()) {
             sendIcmpPortUnreachable(rawPacket, rawLen, packet)
             return
         }
-
-        // Optional QUIC (UDP:443) drop with ICMP Port Unreachable so browsers/YouTube switch
-        // immediately to TCP/HTTP2 instead of timing out.
         if (packet.dstPort == QUIC_PORT && blockQuic) {
             sendIcmpPortUnreachable(rawPacket, rawLen, packet)
             return
@@ -241,14 +286,12 @@ class TunPacketForwarder(
         val key = packet.flowKey
         val existing = udpSessions[key]
         if (existing != null) {
-            existing.lastActiveMs.set(System.currentTimeMillis())
-            existing.enqueueSend(payload)
+            existing.lastActiveMs = System.currentTimeMillis()
+            existing.queueWrite(payload)
             return
         }
 
         val isDns = packet.dstPort == DNS_PORT
-        packetsProcessedSinceSweep.set(true)
-        lazyCleanupIfDue()
         val policy = resolvePolicyForFlow(packet)
         val selected = networkManager.selectOutboundLink(policy, isLightweight = isDns)
         if (selected == null) {
@@ -257,48 +300,58 @@ class TunPacketForwarder(
         }
 
         val (linkType, network) = selected
-        val socket = try {
-            createBoundUdpSocket(network)
+        val channel = try {
+            createBoundUdpChannel(network, InetSocketAddress(packet.dstInetAddress(), packet.dstPort))
         } catch (e: IOException) {
-            // For DNS, immediately try the alternate link if primary fails to bind.
+            if (linkType == LinkType.WIFI) networkManager.recordWifiFailure()
             val alt = if (isDns) networkManager.getAlternateNetwork(linkType) else null
             if (alt != null) {
-                runCatching { createBoundUdpSocket(alt.second) }.getOrNull()?.let { altSock ->
-                    startUdpSession(key, packet, payload, alt.first, altSock, isDns)
+                runCatching {
+                    createBoundUdpChannel(alt.second, InetSocketAddress(packet.dstInetAddress(), packet.dstPort))
+                }.getOrNull()?.let { altCh ->
+                    registerUdpSession(key, packet, payload, alt.first, altCh, isDns)
                     return
                 }
             }
-            Log.d(TAG, "Failed to bind UDP socket on $linkType ($key): ${e.message}")
             sendIcmpPortUnreachable(rawPacket, rawLen, packet)
             return
         }
 
-        startUdpSession(key, packet, payload, linkType, socket, isDns)
+        registerUdpSession(key, packet, payload, linkType, channel, isDns)
     }
 
-    private fun createBoundUdpSocket(network: android.net.Network): DatagramSocket {
-        val sock = DatagramSocket()
+    private fun createBoundUdpChannel(network: Network, remoteAddr: InetSocketAddress): DatagramChannel {
+        val ch = DatagramChannel.open()
         try {
-            networkManager.bindAndProtectDatagramSocket(vpnService, sock, network)
-            sock.soTimeout = UDP_SO_TIMEOUT_MS
+            ch.configureBlocking(false)
+            val sock = ch.socket()
             sock.receiveBufferSize = SOCKET_BUFFER_BYTES
             sock.sendBufferSize = SOCKET_BUFFER_BYTES
-            return sock
+            networkManager.bindAndProtectDatagramSocket(vpnService, sock, network)
+            ch.connect(remoteAddr)
+            return ch
         } catch (e: Exception) {
-            runCatching { sock.close() }
+            runCatching { ch.close() }
             throw if (e is IOException) e else IOException(e)
         }
     }
 
-    private fun startUdpSession(
+    private fun registerUdpSession(
         key: FlowKey,
         packet: ParsedPacket,
         initialPayload: ByteArray,
         linkType: LinkType,
-        socket: DatagramSocket,
+        channel: DatagramChannel,
         isDns: Boolean
     ) {
-        val session = UdpSession(
+        val selectionKey = try {
+            channel.register(selector, SelectionKey.OP_READ)
+        } catch (e: IOException) {
+            runCatching { channel.close() }
+            return
+        }
+
+        val session = UdpNioSession(
             key = key,
             ipVersion = packet.ipVersion,
             clientIp = packet.srcAddress.copyOf(),
@@ -306,145 +359,129 @@ class TunPacketForwarder(
             remoteIp = packet.dstAddress.copyOf(),
             remotePort = packet.dstPort,
             linkType = linkType,
-            socket = socket,
-            idleTimeoutMs = if (isDns) DNS_IDLE_TIMEOUT_MS else UDP_IDLE_TIMEOUT_MS,
-            allowDnsFailover = isDns
+            channel = channel,
+            selectionKey = selectionKey,
+            idleTimeoutMs = if (isDns) DNS_IDLE_TIMEOUT_MS else UDP_IDLE_TIMEOUT_MS
         )
-
-        if (udpSessions.putIfAbsent(key, session) != null) {
-            runCatching { socket.close() }
-            udpSessions[key]?.enqueueSend(initialPayload)
-            return
-        }
-
+        selectionKey.attach(session)
+        udpSessions[key] = session
         networkManager.incrementActiveFlow(linkType)
-        session.enqueueSend(initialPayload)
-        ioExecutor.execute {
-            session.receiveLoop()
+        session.queueWrite(initialPayload)
+    }
+
+    private fun handleUdpSelectionKey(key: SelectionKey, session: UdpNioSession) {
+        try {
+            if (key.isReadable) {
+                selectorReadBuffer.clear()
+                val read = session.channel.read(selectorReadBuffer)
+                if (read > 0) {
+                    session.lastActiveMs = System.currentTimeMillis()
+                    networkManager.recordBytes(session.linkType, rxBytes = read.toLong())
+                    selectorReadBuffer.flip()
+                    selectorReadBuffer.get(selectorReadArray, 0, read)
+                    val response = IpPacketParser.buildUdpPacket(
+                        ipVersion = session.ipVersion,
+                        srcIp = session.remoteIp,
+                        dstIp = session.clientIp,
+                        srcPort = session.remotePort,
+                        dstPort = session.clientPort,
+                        payload = selectorReadArray,
+                        payloadOffset = 0,
+                        payloadLength = read
+                    )
+                    writeToTun(response)
+                }
+            }
+            if (key.isValid && key.isWritable) {
+                session.flushWrites()
+            }
+        } catch (_: IOException) {
+            if (session.linkType == LinkType.WIFI) networkManager.recordWifiFailure()
+            session.closeOnSelector()
         }
     }
 
-    private inner class UdpSession(
+    private inner class UdpNioSession(
         val key: FlowKey,
         val ipVersion: Int,
         val clientIp: ByteArray,
         val clientPort: Int,
         val remoteIp: ByteArray,
         val remotePort: Int,
-        @Volatile var linkType: LinkType,
-        @Volatile var socket: DatagramSocket,
-        val idleTimeoutMs: Long,
-        val allowDnsFailover: Boolean
+        val linkType: LinkType,
+        val channel: DatagramChannel,
+        val selectionKey: SelectionKey,
+        val idleTimeoutMs: Long
     ) {
-        private val closed = AtomicBoolean(false)
-        private val failoverAttempted = AtomicBoolean(false)
-        val lastActiveMs = AtomicLong(System.currentTimeMillis())
-        private val remoteInet: InetAddress = InetAddress.getByAddress(remoteIp)
+        var lastActiveMs: Long = System.currentTimeMillis()
+        private var closed = false
+        private val writeQueue = ArrayDeque<ByteBuffer>()
 
-        fun enqueueSend(payload: ByteArray) {
-            if (closed.get() || payload.isEmpty()) return
-            ioExecutor.execute { send(payload) }
+        fun queueWrite(payload: ByteArray) {
+            if (closed || payload.isEmpty()) return
+            val buf = borrowDirectBuffer()
+            val len = payload.size.coerceAtMost(buf.remaining())
+            buf.put(payload, 0, len)
+            buf.flip()
+            writeQueue.addLast(buf)
+            flushWrites()
         }
 
-        private fun send(payload: ByteArray) {
-            if (closed.get()) return
+        fun flushWrites() {
+            if (closed) return
             try {
-                val dp = DatagramPacket(payload, payload.size, remoteInet, remotePort)
-                socket.send(dp)
-                lastActiveMs.set(System.currentTimeMillis())
-                networkManager.recordBytes(linkType, txBytes = payload.size.toLong())
+                while (true) {
+                    val buf = writeQueue.peekFirst() ?: break
+                    val written = channel.write(buf)
+                    if (written > 0) {
+                        networkManager.recordBytes(linkType, txBytes = written.toLong())
+                        lastActiveMs = System.currentTimeMillis()
+                    }
+                    if (buf.hasRemaining()) {
+                        selectionKey.interestOps(SelectionKey.OP_READ or SelectionKey.OP_WRITE)
+                        return
+                    }
+                    writeQueue.pollFirst()
+                    recycleDirectBuffer(buf)
+                }
+                if (selectionKey.isValid) {
+                    selectionKey.interestOps(SelectionKey.OP_READ)
+                }
             } catch (_: IOException) {
-                if (allowDnsFailover && failoverAttempted.compareAndSet(false, true)) {
-                    val alt = networkManager.getAlternateNetwork(linkType)
-                    if (alt != null) {
-                        val altSock = runCatching { createBoundUdpSocket(alt.second) }.getOrNull()
-                        if (altSock != null) {
-                            val oldSock = socket
-                            val oldType = linkType
-                            socket = altSock
-                            linkType = alt.first
-                            networkManager.decrementActiveFlow(oldType)
-                            networkManager.incrementActiveFlow(alt.first)
-                            runCatching { oldSock.close() }
-                            runCatching {
-                                altSock.send(DatagramPacket(payload, payload.size, remoteInet, remotePort))
-                                lastActiveMs.set(System.currentTimeMillis())
-                                networkManager.recordBytes(alt.first, txBytes = payload.size.toLong())
-                            }.onFailure { close() }
-                            return
-                        }
-                    }
-                }
-                close()
+                if (linkType == LinkType.WIFI) networkManager.recordWifiFailure()
+                closeOnSelector()
             }
         }
 
-        fun receiveLoop() {
-            val recvBuf = borrowBuffer()
-            val dp = DatagramPacket(recvBuf, recvBuf.size)
-            try {
-                while (running.get() && !closed.get()) {
-                    try {
-                        socket.receive(dp)
-                        val len = dp.length
-                        if (len > 0) {
-                            lastActiveMs.set(System.currentTimeMillis())
-                            networkManager.recordBytes(linkType, rxBytes = len.toLong())
-                            val responsePacket = IpPacketParser.buildUdpPacket(
-                                ipVersion = ipVersion,
-                                srcIp = remoteIp,
-                                dstIp = clientIp,
-                                srcPort = remotePort,
-                                dstPort = clientPort,
-                                payload = recvBuf,
-                                payloadOffset = 0,
-                                payloadLength = len
-                            )
-                            writeToTun(responsePacket)
-                        }
-                    } catch (_: SocketTimeoutException) {
-                        if (System.currentTimeMillis() - lastActiveMs.get() > idleTimeoutMs) {
-                            break
-                        }
-                    } catch (_: IOException) {
-                        // If socket was swapped during DNS failover, continue on the new socket.
-                        if (closed.get()) break
-                        if (failoverAttempted.get()) continue
-                        break
-                    }
-                }
-            } finally {
-                recycleBuffer(recvBuf)
-                close()
-            }
-        }
-
-        fun close() {
-            if (!closed.compareAndSet(false, true)) return
+        fun closeOnSelector() {
+            if (closed) return
+            closed = true
             udpSessions.remove(key, this)
             networkManager.decrementActiveFlow(linkType)
-            runCatching { socket.close() }
+            while (true) {
+                val buf = writeQueue.pollFirst() ?: break
+                recycleDirectBuffer(buf)
+            }
+            runCatching { selectionKey.cancel() }
+            runCatching { channel.close() }
         }
     }
 
     // -------------------------------------------------------------------------
-    // TCP Forwarding (strictly ordered uplink + MSS clamping + Happy Eyeballs)
+    // TCP (Non-Blocking SocketChannel on single Selector)
     // -------------------------------------------------------------------------
 
     private fun handleTcpPacket(packet: ParsedPacket, payload: ByteArray) {
         val key = packet.flowKey
 
         if (packet.isRst) {
-            tcpSessions.remove(key)?.close()
+            tcpSessions.remove(key)?.closeOnSelector()
             return
         }
 
         val existing = tcpSessions[key]
         if (existing == null) {
-            // Only open a new TCP session on initial SYN (not SYN-ACK).
             if (packet.isSyn && !packet.isAck) {
-                // Happy Eyeballs: refuse IPv6 SYN immediately with RST when not every usable link
-                // supports global IPv6 so browsers/YouTube fall back to IPv4 instantly.
                 if (packet.ipVersion == 6 && !networkManager.isIpv6Allowed()) {
                     sendTcpRst(packet)
                     return
@@ -454,7 +491,7 @@ class TunPacketForwarder(
             return
         }
 
-        existing.lastActiveMs.set(System.currentTimeMillis())
+        existing.lastActiveMs = System.currentTimeMillis()
         existing.handleClientPacket(packet, payload)
     }
 
@@ -468,7 +505,44 @@ class TunPacketForwarder(
         }
 
         val (linkType, network) = selected
-        val session = TcpSession(
+        val remoteAddr = InetSocketAddress(synPacket.dstInetAddress(), synPacket.dstPort)
+        val channel = try {
+            SocketChannel.open().also { ch ->
+                ch.configureBlocking(false)
+                val sock = ch.socket()
+                sock.tcpNoDelay = true
+                sock.keepAlive = true
+                sock.receiveBufferSize = SOCKET_BUFFER_BYTES
+                sock.sendBufferSize = SOCKET_BUFFER_BYTES
+                // Critical: protect() and bindSocket() MUST run before connect().
+                networkManager.bindAndProtectSocket(vpnService, sock, network)
+            }
+        } catch (e: IOException) {
+            if (linkType == LinkType.WIFI) networkManager.recordWifiFailure()
+            sendTcpRst(synPacket)
+            return
+        }
+
+        val connectStartNs = System.nanoTime()
+        val connectedImmediately = try {
+            channel.connect(remoteAddr)
+        } catch (e: IOException) {
+            runCatching { channel.close() }
+            if (linkType == LinkType.WIFI) networkManager.recordWifiFailure()
+            sendTcpRst(synPacket)
+            return
+        }
+
+        val ops = if (connectedImmediately) SelectionKey.OP_READ else SelectionKey.OP_CONNECT
+        val selectionKey = try {
+            channel.register(selector, ops)
+        } catch (e: IOException) {
+            runCatching { channel.close() }
+            sendTcpRst(synPacket)
+            return
+        }
+
+        val session = TcpNioSession(
             key = key,
             ipVersion = synPacket.ipVersion,
             clientIp = synPacket.srcAddress.copyOf(),
@@ -476,37 +550,36 @@ class TunPacketForwarder(
             remoteIp = synPacket.dstAddress.copyOf(),
             remotePort = synPacket.dstPort,
             linkType = linkType,
-            initialClientSeq = synPacket.tcpSeq
+            initialClientSeq = synPacket.tcpSeq,
+            channel = channel,
+            selectionKey = selectionKey,
+            connectStartNs = connectStartNs
         )
-
-        if (tcpSessions.putIfAbsent(key, session) != null) {
-            return
-        }
-
+        selectionKey.attach(session)
+        tcpSessions[key] = session
         networkManager.incrementActiveFlow(linkType)
-        ioExecutor.execute {
-            val socket = Socket()
-            val startNs = System.nanoTime()
-            try {
-                // Critical: protect() and bindSocket() MUST run before connect().
-                networkManager.bindAndProtectSocket(vpnService, socket, network)
-                socket.tcpNoDelay = true
-                socket.keepAlive = true
-                socket.soTimeout = TCP_SO_TIMEOUT_MS
-                socket.receiveBufferSize = SOCKET_BUFFER_BYTES
-                socket.sendBufferSize = SOCKET_BUFFER_BYTES
-                socket.connect(
-                    InetSocketAddress(synPacket.dstInetAddress(), synPacket.dstPort),
-                    TCP_CONNECT_TIMEOUT_MS
-                )
-                val handshakeRttMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-                networkManager.recordPassiveRtt(linkType, handshakeRttMs)
-                session.attachSocketAndRelay(socket)
-            } catch (e: IOException) {
-                Log.d(TAG, "TCP connect failed on $linkType ($key): ${e.message}")
-                runCatching { socket.close() }
-                session.sendRstAndClose()
+
+        if (connectedImmediately) {
+            session.onConnected()
+        }
+    }
+
+    private fun handleTcpSelectionKey(key: SelectionKey, session: TcpNioSession) {
+        try {
+            if (key.isConnectable) {
+                if (session.channel.finishConnect()) {
+                    session.onConnected()
+                }
             }
+            if (key.isValid && key.isReadable) {
+                session.readFromRemote()
+            }
+            if (key.isValid && key.isWritable) {
+                session.flushWrites()
+            }
+        } catch (_: IOException) {
+            if (session.linkType == LinkType.WIFI) networkManager.recordWifiFailure()
+            session.sendRstAndClose()
         }
     }
 
@@ -525,7 +598,7 @@ class TunPacketForwarder(
         writeToTun(rst)
     }
 
-    private inner class TcpSession(
+    private inner class TcpNioSession(
         val key: FlowKey,
         val ipVersion: Int,
         val clientIp: ByteArray,
@@ -533,38 +606,116 @@ class TunPacketForwarder(
         val remoteIp: ByteArray,
         val remotePort: Int,
         val linkType: LinkType,
-        initialClientSeq: Long
+        initialClientSeq: Long,
+        val channel: SocketChannel,
+        val selectionKey: SelectionKey,
+        val connectStartNs: Long
     ) {
-        private val closed = AtomicBoolean(false)
-        private val stateLock = Any()
-        private val uplinkWriteQueue = ArrayDeque<ByteArray>()
-        private val uplinkWriterActive = AtomicBoolean(false)
-
-        val lastActiveMs = AtomicLong(System.currentTimeMillis())
-
-        @Volatile
-        private var socket: Socket? = null
-        @Volatile
-        private var remoteOut: OutputStream? = null
+        var lastActiveMs: Long = System.currentTimeMillis()
+        private var closed = false
+        private var connected = false
+        private var clientFinReceived = false
+        private var clientFinPendingShutdown = false
 
         private var serverSeq: Long = Random.nextLong(1000L, 0x7FFFFFFFL)
         private var clientNextExpectedSeq: Long = (initialClientSeq + 1L) and 0xFFFFFFFFL
-        private var synAckSent = false
-        private var clientFinReceived = false
         private val maxPayload = if (ipVersion == 6) maxTcpPayloadIpv6 else maxTcpPayloadIpv4
+        private val writeQueue = ArrayDeque<ByteBuffer>()
 
-        fun attachSocketAndRelay(connectedSocket: Socket) {
-            if (closed.get()) {
-                runCatching { connectedSocket.close() }
+        fun onConnected() {
+            if (closed || connected) return
+            connected = true
+            val rttMs = ((System.nanoTime() - connectStartNs) / 1_000_000L).toInt().coerceAtLeast(1)
+            networkManager.recordPassiveRtt(linkType, rttMs)
+
+            val synAck = IpPacketParser.buildTcpPacket(
+                ipVersion = ipVersion,
+                srcIp = remoteIp,
+                dstIp = clientIp,
+                srcPort = remotePort,
+                dstPort = clientPort,
+                seqNum = serverSeq,
+                ackNum = clientNextExpectedSeq,
+                flags = IpPacketParser.TCP_FLAG_SYN or IpPacketParser.TCP_FLAG_ACK,
+                mss = maxPayload
+            )
+            serverSeq = (serverSeq + 1L) and 0xFFFFFFFFL
+            writeToTun(synAck)
+            updateInterestOps()
+        }
+
+        fun readFromRemote() {
+            if (closed || !connected) return
+            selectorReadBuffer.clear()
+            selectorReadBuffer.limit(maxPayload)
+            val read = channel.read(selectorReadBuffer)
+            if (read < 0) {
+                sendFinAck()
+                closeOnSelector()
                 return
             }
+            if (read == 0) return
 
-            val synAckPacket: ByteArray
-            synchronized(stateLock) {
-                socket = connectedSocket
-                remoteOut = connectedSocket.getOutputStream()
-                // Complete 3-way handshake with the TUN client including MSS clamping option.
-                synAckPacket = IpPacketParser.buildTcpPacket(
+            lastActiveMs = System.currentTimeMillis()
+            networkManager.recordBytes(linkType, rxBytes = read.toLong())
+            selectorReadBuffer.flip()
+            selectorReadBuffer.get(selectorReadArray, 0, read)
+
+            val dataPkt = IpPacketParser.buildTcpPacket(
+                ipVersion = ipVersion,
+                srcIp = remoteIp,
+                dstIp = clientIp,
+                srcPort = remotePort,
+                dstPort = clientPort,
+                seqNum = serverSeq,
+                ackNum = clientNextExpectedSeq,
+                flags = IpPacketParser.TCP_FLAG_PSH or IpPacketParser.TCP_FLAG_ACK,
+                payload = selectorReadArray,
+                payloadOffset = 0,
+                payloadLength = read
+            )
+            serverSeq = (serverSeq + read.toLong()) and 0xFFFFFFFFL
+            writeToTun(dataPkt)
+        }
+
+        fun handleClientPacket(packet: ParsedPacket, payload: ByteArray) {
+            if (closed || !connected) return
+
+            var shouldAck = false
+            if (payload.isNotEmpty()) {
+                val diff = IpPacketParser.seqDiff(packet.tcpSeq, clientNextExpectedSeq)
+                when {
+                    diff == 0 -> {
+                        clientNextExpectedSeq = (clientNextExpectedSeq + payload.size.toLong()) and 0xFFFFFFFFL
+                        queuePayload(payload, 0, payload.size)
+                        shouldAck = true
+                    }
+                    diff < 0 -> {
+                        val alreadyReceived = -diff
+                        if (alreadyReceived < payload.size) {
+                            clientNextExpectedSeq = (clientNextExpectedSeq + (payload.size - alreadyReceived).toLong()) and 0xFFFFFFFFL
+                            queuePayload(payload, alreadyReceived, payload.size - alreadyReceived)
+                        }
+                        shouldAck = true
+                    }
+                    else -> {
+                        shouldAck = true
+                    }
+                }
+            }
+
+            if (packet.isFin && !clientFinReceived) {
+                val finSeq = (packet.tcpSeq + payload.size.toLong()) and 0xFFFFFFFFL
+                if (IpPacketParser.seqDiff(finSeq, clientNextExpectedSeq) == 0) {
+                    clientFinReceived = true
+                    clientNextExpectedSeq = (clientNextExpectedSeq + 1L) and 0xFFFFFFFFL
+                    clientFinPendingShutdown = true
+                    shouldAck = true
+                }
+            }
+
+            if (shouldAck) {
+                val ack = IpPacketParser.buildTcpPacket(
                     ipVersion = ipVersion,
                     srcIp = remoteIp,
                     dstIp = clientIp,
@@ -572,249 +723,132 @@ class TunPacketForwarder(
                     dstPort = clientPort,
                     seqNum = serverSeq,
                     ackNum = clientNextExpectedSeq,
-                    flags = IpPacketParser.TCP_FLAG_SYN or IpPacketParser.TCP_FLAG_ACK,
-                    mss = maxPayload
+                    flags = IpPacketParser.TCP_FLAG_ACK
                 )
-                serverSeq = (serverSeq + 1L) and 0xFFFFFFFFL
-                synAckSent = true
-            }
-            writeToTun(synAckPacket)
-
-            val remoteIn = try {
-                connectedSocket.getInputStream()
-            } catch (_: IOException) {
-                sendRstAndClose()
-                return
+                writeToTun(ack)
             }
 
-            val buf = borrowBuffer()
-            try {
-                while (running.get() && !closed.get()) {
-                    val read = try {
-                        remoteIn.read(buf, 0, maxPayload)
-                    } catch (_: SocketTimeoutException) {
-                        val timeout = if (clientFinReceived) TCP_HALF_CLOSE_TIMEOUT_MS else TCP_IDLE_TIMEOUT_MS
-                        if (System.currentTimeMillis() - lastActiveMs.get() > timeout) break
-                        continue
-                    } catch (_: IOException) {
-                        break
-                    }
+            flushWrites()
+        }
 
-                    if (read < 0) {
-                        sendFinAck()
-                        break
-                    }
-                    if (read > 0) {
-                        lastActiveMs.set(System.currentTimeMillis())
-                        networkManager.recordBytes(linkType, rxBytes = read.toLong())
-                        val dataPkt = synchronized(stateLock) {
-                            val seq = serverSeq
-                            val ack = clientNextExpectedSeq
-                            serverSeq = (serverSeq + read.toLong()) and 0xFFFFFFFFL
-                            IpPacketParser.buildTcpPacket(
-                                ipVersion = ipVersion,
-                                srcIp = remoteIp,
-                                dstIp = clientIp,
-                                srcPort = remotePort,
-                                dstPort = clientPort,
-                                seqNum = seq,
-                                ackNum = ack,
-                                flags = IpPacketParser.TCP_FLAG_PSH or IpPacketParser.TCP_FLAG_ACK,
-                                payload = buf,
-                                payloadOffset = 0,
-                                payloadLength = read
-                            )
-                        }
-                        writeToTun(dataPkt)
-                    }
-                }
-            } finally {
-                recycleBuffer(buf)
-                close()
+        private fun queuePayload(payload: ByteArray, offset: Int, length: Int) {
+            var remaining = length
+            var pos = offset
+            while (remaining > 0) {
+                val buf = borrowDirectBuffer()
+                val chunk = remaining.coerceAtMost(buf.remaining())
+                buf.put(payload, pos, chunk)
+                buf.flip()
+                writeQueue.addLast(buf)
+                pos += chunk
+                remaining -= chunk
             }
         }
 
-        fun handleClientPacket(packet: ParsedPacket, payload: ByteArray) {
-            if (closed.get() || !synAckSent) return
-
-            var packetToAck: ByteArray? = null
-            var shouldDrainUplink = false
-
-            synchronized(stateLock) {
-                if (payload.isNotEmpty()) {
-                    val diff = IpPacketParser.seqDiff(packet.tcpSeq, clientNextExpectedSeq)
-                    when {
-                        diff == 0 -> {
-                            // Exact in-order segment: advance expected seq synchronously BEFORE async write
-                            // so back-to-back packets (TLS ClientHello, HTTP/2 frames) are never dropped!
-                            clientNextExpectedSeq = (clientNextExpectedSeq + payload.size.toLong()) and 0xFFFFFFFFL
-                            uplinkWriteQueue.addLast(payload)
-                            shouldDrainUplink = true
-                            packetToAck = buildAckLocked()
-                        }
-                        diff < 0 -> {
-                            // Partial overlap or duplicate retransmission.
-                            val alreadyReceived = -diff
-                            if (alreadyReceived < payload.size) {
-                                val fresh = payload.copyOfRange(alreadyReceived, payload.size)
-                                clientNextExpectedSeq = (clientNextExpectedSeq + fresh.size.toLong()) and 0xFFFFFFFFL
-                                uplinkWriteQueue.addLast(fresh)
-                                shouldDrainUplink = true
-                            }
-                            packetToAck = buildAckLocked()
-                        }
-                        else -> {
-                            // Future out-of-order segment: send duplicate ACK so client retransmits cleanly.
-                            packetToAck = buildAckLocked()
-                        }
-                    }
+        fun flushWrites() {
+            if (closed || !connected) return
+            while (true) {
+                val buf = writeQueue.peekFirst() ?: break
+                val written = channel.write(buf)
+                if (written > 0) {
+                    networkManager.recordBytes(linkType, txBytes = written.toLong())
+                    lastActiveMs = System.currentTimeMillis()
                 }
-
-                if (packet.isFin && !clientFinReceived) {
-                    val finSeq = (packet.tcpSeq + payload.size.toLong()) and 0xFFFFFFFFL
-                    if (IpPacketParser.seqDiff(finSeq, clientNextExpectedSeq) == 0) {
-                        clientFinReceived = true
-                        clientNextExpectedSeq = (clientNextExpectedSeq + 1L) and 0xFFFFFFFFL
-                        // Enqueue empty sentinel so remote shutdownOutput() happens AFTER all payload bytes.
-                        uplinkWriteQueue.addLast(IpPacketParser.EMPTY_BYTES)
-                        shouldDrainUplink = true
-                        packetToAck = buildAckLocked()
-                    }
+                if (buf.hasRemaining()) {
+                    updateInterestOps()
+                    return
                 }
+                writeQueue.pollFirst()
+                recycleDirectBuffer(buf)
             }
-
-            packetToAck?.let(::writeToTun)
-            if (shouldDrainUplink) {
-                scheduleUplinkDrain()
+            if (clientFinPendingShutdown) {
+                clientFinPendingShutdown = false
+                runCatching { channel.shutdownOutput() }
             }
+            updateInterestOps()
         }
 
-        private fun scheduleUplinkDrain() {
-            if (!uplinkWriterActive.compareAndSet(false, true)) return
-            ioExecutor.execute {
-                try {
-                    while (!closed.get()) {
-                        val chunk = synchronized(stateLock) {
-                            uplinkWriteQueue.pollFirst()
-                        } ?: break
-
-                        if (chunk.isEmpty()) {
-                            // Client FIN sentinel: half-close outbound direction so downloads can finish.
-                            runCatching { socket?.shutdownOutput() }
-                            continue
-                        }
-
-                        val out = remoteOut ?: break
-                        try {
-                            out.write(chunk)
-                            out.flush()
-                            networkManager.recordBytes(linkType, txBytes = chunk.size.toLong())
-                        } catch (_: IOException) {
-                            sendRstAndClose()
-                            return@execute
-                        }
-                    }
-                } finally {
-                    uplinkWriterActive.set(false)
-                    // Re-check if another chunk arrived while releasing the active flag.
-                    val hasMore = synchronized(stateLock) { uplinkWriteQueue.isNotEmpty() }
-                    if (hasMore && !closed.get()) {
-                        scheduleUplinkDrain()
-                    }
-                }
+        private fun updateInterestOps() {
+            if (!selectionKey.isValid) return
+            var ops = SelectionKey.OP_READ
+            if (writeQueue.isNotEmpty()) {
+                ops = ops or SelectionKey.OP_WRITE
             }
+            selectionKey.interestOps(ops)
         }
-
-        private fun buildAckLocked(): ByteArray = IpPacketParser.buildTcpPacket(
-            ipVersion = ipVersion,
-            srcIp = remoteIp,
-            dstIp = clientIp,
-            srcPort = remotePort,
-            dstPort = clientPort,
-            seqNum = serverSeq,
-            ackNum = clientNextExpectedSeq,
-            flags = IpPacketParser.TCP_FLAG_ACK
-        )
 
         private fun sendFinAck() {
-            val fin = synchronized(stateLock) {
-                val seq = serverSeq
-                val ack = clientNextExpectedSeq
-                serverSeq = (serverSeq + 1L) and 0xFFFFFFFFL
-                IpPacketParser.buildTcpPacket(
+            val fin = IpPacketParser.buildTcpPacket(
+                ipVersion = ipVersion,
+                srcIp = remoteIp,
+                dstIp = clientIp,
+                srcPort = remotePort,
+                dstPort = clientPort,
+                seqNum = serverSeq,
+                ackNum = clientNextExpectedSeq,
+                flags = IpPacketParser.TCP_FLAG_FIN or IpPacketParser.TCP_FLAG_ACK
+            )
+            serverSeq = (serverSeq + 1L) and 0xFFFFFFFFL
+            writeToTun(fin)
+        }
+
+        fun sendRstAndClose() {
+            if (!closed) {
+                val rst = IpPacketParser.buildTcpPacket(
                     ipVersion = ipVersion,
                     srcIp = remoteIp,
                     dstIp = clientIp,
                     srcPort = remotePort,
                     dstPort = clientPort,
-                    seqNum = seq,
-                    ackNum = ack,
-                    flags = IpPacketParser.TCP_FLAG_FIN or IpPacketParser.TCP_FLAG_ACK
+                    seqNum = serverSeq,
+                    ackNum = clientNextExpectedSeq,
+                    flags = IpPacketParser.TCP_FLAG_RST or IpPacketParser.TCP_FLAG_ACK,
+                    windowSize = 0
                 )
-            }
-            writeToTun(fin)
-        }
-
-        fun sendRstAndClose() {
-            if (!closed.get()) {
-                val rst = synchronized(stateLock) {
-                    IpPacketParser.buildTcpPacket(
-                        ipVersion = ipVersion,
-                        srcIp = remoteIp,
-                        dstIp = clientIp,
-                        srcPort = remotePort,
-                        dstPort = clientPort,
-                        seqNum = serverSeq,
-                        ackNum = clientNextExpectedSeq,
-                        flags = IpPacketParser.TCP_FLAG_RST or IpPacketParser.TCP_FLAG_ACK,
-                        windowSize = 0
-                    )
-                }
                 writeToTun(rst)
             }
-            close()
+            closeOnSelector()
         }
 
-        fun close() {
-            if (!closed.compareAndSet(false, true)) return
+        fun isExpired(nowMs: Long): Boolean {
+            val timeout = if (clientFinReceived) TCP_HALF_CLOSE_TIMEOUT_MS else TCP_IDLE_TIMEOUT_MS
+            return (nowMs - lastActiveMs) > timeout
+        }
+
+        fun closeOnSelector() {
+            if (closed) return
+            closed = true
             tcpSessions.remove(key, this)
-            synchronized(stateLock) {
-                uplinkWriteQueue.clear()
-            }
             networkManager.decrementActiveFlow(linkType)
-            runCatching { socket?.close() }
-            socket = null
-            remoteOut = null
+            while (true) {
+                val buf = writeQueue.pollFirst() ?: break
+                recycleDirectBuffer(buf)
+            }
+            runCatching { selectionKey.cancel() }
+            runCatching { channel.close() }
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Lazy NAT Cleanup (zero background timer threads)
+    // -------------------------------------------------------------------------
 
     private fun lazyCleanupIfDue() {
+        if (!packetsSinceCleanup.get()) return
         val now = System.currentTimeMillis()
-        val last = lastLazyCleanupMs.get()
-        if (now - last < LAZY_CLEANUP_MIN_INTERVAL_MS) return
-        if (!lastLazyCleanupMs.compareAndSet(last, now)) return
-        sweepExpiredSessions(now)
-    }
+        val last = lastCleanupMs.get()
+        if (now - last < LAZY_CLEANUP_INTERVAL_MS) return
+        if (!packetsSinceCleanup.compareAndSet(true, false)) return
+        lastCleanupMs.set(now)
 
-    private fun reapIdleSessions() {
-        if (!running.get()) return
-        // Only sweep if packets were actually processed since the last sweep.
-        if (!packetsProcessedSinceSweep.compareAndSet(true, false)) return
-        if (udpSessions.isEmpty() && tcpSessions.isEmpty()) return
-        val now = System.currentTimeMillis()
-        lastLazyCleanupMs.set(now)
-        sweepExpiredSessions(now)
-    }
-
-    private fun sweepExpiredSessions(now: Long) {
         udpSessions.values.forEach { session ->
-            if (now - session.lastActiveMs.get() > session.idleTimeoutMs) {
-                session.close()
+            if ((now - session.lastActiveMs) > session.idleTimeoutMs) {
+                session.closeOnSelector()
             }
         }
         tcpSessions.values.forEach { session ->
-            if (now - session.lastActiveMs.get() > TCP_IDLE_TIMEOUT_MS) {
-                session.close()
+            if (session.isExpired(now)) {
+                session.closeOnSelector()
             }
         }
     }
