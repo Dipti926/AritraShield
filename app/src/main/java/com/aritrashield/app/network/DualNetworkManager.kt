@@ -2,6 +2,7 @@ package com.aritrashield.app.network
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -21,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.net.DatagramSocket
+import java.net.Inet6Address
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
@@ -28,17 +30,19 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Acquires and simultaneously maintains active [Network] handles for both
+ * Battery-optimized coordinator that acquires and maintains active [Network] handles for
  * [NetworkCapabilities.TRANSPORT_WIFI] and [NetworkCapabilities.TRANSPORT_CELLULAR]
- * using [ConnectivityManager.requestNetwork], preventing Android from tearing down
- * cellular data when Wi-Fi connects.
+ * using [ConnectivityManager.requestNetwork].
  *
- * Also handles:
- * - OEM cellular sleep timeout detection ([CellularSleepWarning])
- * - Per-link TX/RX byte counters and live speed calculation
- * - Periodic TCP handshake latency probes every 10s (driving [RoutingMode.AUTO_ADAPTIVE])
- * - Explicit `protect()` + `bindSocket()` helpers
- * - Instant (<200ms) failover signaling when Wi-Fi loses validation or disconnects
+ * Battery optimizations:
+ * - **Eco Idle radio release:** When the screen turns off (after a grace period with no high
+ *   throughput) and `keepCellularStandbyScreenOff` is `false` (default), unregisters the
+ *   secondary Cellular [ConnectivityManager.NetworkCallback] so the 5G/LTE modem can sleep.
+ *   Re-requests Cellular immediately when the screen turns back on or if Wi-Fi drops.
+ * - **Zero active background pings:** RTT and throughput are measured **passively** from real
+ *   user TCP/UDP traffic (`recordPassiveRtt` / `recordBytes`). No periodic background probes.
+ * - **Lifecycle-aware telemetry:** The UI telemetry ticker runs at 2 s only while the screen
+ *   is on AND a UI observer is active; it is completely canceled while idle/screen-off.
  */
 class DualNetworkManager(
     context: Context,
@@ -47,11 +51,8 @@ class DualNetworkManager(
     companion object {
         private const val TAG = "DualNetworkManager"
         private const val CELLULAR_ACQUIRE_TIMEOUT_MS = 8_000L
-        private const val PROBE_INTERVAL_MS = 10_000L
-        private const val TELEMETRY_INTERVAL_MS = 1_000L
-        private const val PROBE_HOST = "1.1.1.1"
-        private const val PROBE_PORT = 443
-        private const val PROBE_CONNECT_TIMEOUT_MS = 2_500
+        private const val TELEMETRY_INTERVAL_MS = 2_000L
+        private const val ADAPTIVE_REWEIGHT_INTERVAL_MS = 10_000L
     }
 
     private val appContext = context.applicationContext
@@ -78,12 +79,21 @@ class DualNetworkManager(
     @Volatile
     private var cellularSignalDbm: Int? = null
 
+    @Volatile
+    private var isScreenInteractive: Boolean = true
+    @Volatile
+    private var isUiVisible: Boolean = true
+    @Volatile
+    private var ecoIdleActive: Boolean = false
+    @Volatile
+    private var keepCellularStandbyScreenOff: Boolean = false
+
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     private var cellularCallback: ConnectivityManager.NetworkCallback? = null
 
     private var telemetryJob: Job? = null
-    private var adaptiveProbeJob: Job? = null
     private var cellularTimeoutJob: Job? = null
+    private var lastAdaptiveUpdateMs: Long = 0L
 
     // Per-link lock-free byte & flow counters
     private val wifiRxBytes = AtomicLong(0L)
@@ -108,23 +118,27 @@ class DualNetworkManager(
     @Volatile
     var onUnderlyingNetworksChanged: ((Array<Network>?) -> Unit)? = null
 
-    /** Optional hook set by [DualVpnService] so probe sockets also call `VpnService.protect()`. */
+    /** Optional hook set by [DualVpnService] so any helper sockets also call `VpnService.protect()`. */
     @Volatile
     var socketProtector: ((Socket) -> Boolean)? = null
 
     /**
-     * Starts simultaneous network acquisition for Wi-Fi and Cellular, telemetry sampling,
-     * and periodic latency/adaptive probing.
+     * Starts network acquisition for Wi-Fi (and Cellular when not in Eco Idle).
      */
-    fun start() {
+    fun start(screenInteractive: Boolean = true) {
         if (!isActiveAcquisition.compareAndSet(false, true)) return
+        isScreenInteractive = screenInteractive
+        ecoIdleActive = false
         resetCounters()
 
         requestTransportNetwork(NetworkCapabilities.TRANSPORT_WIFI)
-        requestTransportNetwork(NetworkCapabilities.TRANSPORT_CELLULAR)
-        startCellularTimeoutWatchdog()
-        startTelemetryLoop()
-        startAdaptiveProbeLoop()
+        if (screenInteractive || keepCellularStandbyScreenOff) {
+            requestTransportNetwork(NetworkCapabilities.TRANSPORT_CELLULAR)
+            startCellularTimeoutWatchdog()
+        } else {
+            ecoIdleActive = true
+        }
+        updateTelemetryLoopState()
         publishState()
     }
 
@@ -137,22 +151,11 @@ class DualNetworkManager(
 
         telemetryJob?.cancel()
         telemetryJob = null
-        adaptiveProbeJob?.cancel()
-        adaptiveProbeJob = null
         cellularTimeoutJob?.cancel()
         cellularTimeoutJob = null
 
-        wifiCallback?.let { cb ->
-            runCatching { connectivityManager.unregisterNetworkCallback(cb) }
-                .onFailure { Log.w(TAG, "Failed to unregister Wi-Fi callback", it) }
-        }
-        wifiCallback = null
-
-        cellularCallback?.let { cb ->
-            runCatching { connectivityManager.unregisterNetworkCallback(cb) }
-                .onFailure { Log.w(TAG, "Failed to unregister Cellular callback", it) }
-        }
-        cellularCallback = null
+        unregisterWifiCallback()
+        unregisterCellularCallback()
 
         wifiNetwork = null
         cellularNetwork = null
@@ -162,11 +165,89 @@ class DualNetworkManager(
         cellularHasIpv6 = false
         wifiSignalDbm = null
         cellularSignalDbm = null
+        ecoIdleActive = false
         wifiActiveFlows.set(0)
         cellActiveFlows.set(0)
         onUnderlyingNetworksChanged?.invoke(null)
         publishState()
     }
+
+    /**
+     * Releases the secondary Cellular network callback when the screen is off and Wi-Fi is healthy,
+     * allowing the 5G/LTE radio to enter sleep / Doze mode.
+     */
+    fun enterEcoIdle() {
+        if (!isActiveAcquisition.get()) return
+        if (keepCellularStandbyScreenOff) return
+        if (ecoIdleActive) return
+
+        // Only release Cellular if Wi-Fi is connected and validated as the single primary link.
+        if (wifiNetwork != null && wifiValidated) {
+            ecoIdleActive = true
+            cellularTimeoutJob?.cancel()
+            cellularTimeoutJob = null
+            unregisterCellularCallback()
+            cellularNetwork = null
+            cellularValidated = false
+            cellularHasIpv6 = false
+            cellularSignalDbm = null
+            cellLatencyMs.set(-1)
+            Log.i(TAG, "Entered Eco Idle — released secondary Cellular radio callback")
+            onUnderlyingNetworksChanged?.invoke(getUnderlyingNetworks())
+        }
+        updateTelemetryLoopState()
+        publishState()
+    }
+
+    /**
+     * Re-requests the secondary Cellular network when the screen wakes up or primary Wi-Fi drops.
+     */
+    fun exitEcoIdle() {
+        if (!isActiveAcquisition.get()) return
+        val wasEco = ecoIdleActive
+        ecoIdleActive = false
+        if (cellularCallback == null) {
+            requestTransportNetwork(NetworkCapabilities.TRANSPORT_CELLULAR)
+            startCellularTimeoutWatchdog()
+            Log.i(TAG, "Exited Eco Idle — re-requested Cellular radio")
+        } else if (wasEco) {
+            Log.i(TAG, "Exited Eco Idle")
+        }
+        updateTelemetryLoopState()
+        publishState()
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        isScreenInteractive = interactive
+        updateTelemetryLoopState()
+    }
+
+    fun setUiVisible(visible: Boolean) {
+        isUiVisible = visible
+        updateTelemetryLoopState()
+        if (visible && isActiveAcquisition.get()) {
+            publishState()
+        }
+    }
+
+    fun setKeepCellularStandbyScreenOff(enabled: Boolean) {
+        keepCellularStandbyScreenOff = enabled
+        if (enabled && ecoIdleActive && isActiveAcquisition.get()) {
+            exitEcoIdle()
+        }
+        publishState()
+    }
+
+    fun isEcoIdle(): Boolean = ecoIdleActive
+
+    fun isHighThroughputActive(): Boolean {
+        val cur = _state.value
+        val combinedBps = cur.combinedDownloadBps + cur.combinedUploadBps
+        // Treat >128 KB/s sustained transfer as active foreground download.
+        return combinedBps > 128L * 1024L
+    }
+
+    fun hasAnyActiveFlows(): Boolean = (wifiActiveFlows.get() + cellActiveFlows.get()) > 0
 
     fun setRoutingMode(mode: RoutingMode) {
         scheduler.setMode(mode)
@@ -205,7 +286,7 @@ class DualNetworkManager(
     /**
      * Matches `net-merge`'s Happy Eyeballs strategy: allow IPv6 only when every usable link
      * has global IPv6 connectivity. Otherwise reject IPv6 at SYN / ICMPv6 Port Unreachable so
-     * browsers and YouTube move immediately to IPv4 across BOTH Wi-Fi and Mobile Data.
+     * browsers and YouTube move immediately to IPv4 across both Wi-Fi and Mobile Data.
      */
     fun isIpv6Allowed(): Boolean {
         val wifiReady = isLinkUsable(LinkType.WIFI)
@@ -223,6 +304,9 @@ class DualNetworkManager(
         return alt to net
     }
 
+    /**
+     * Records passive TCP handshake RTT measured directly from real user traffic.
+     */
     fun recordPassiveRtt(type: LinkType, rttMs: Int) {
         if (rttMs <= 0) return
         val clamped = rttMs.coerceIn(1, 10_000)
@@ -323,6 +407,22 @@ class DualNetworkManager(
         _state.update { it.copy(cellularSleepWarning = it.cellularSleepWarning.copy(isVisible = false)) }
     }
 
+    private fun unregisterWifiCallback() {
+        wifiCallback?.let { cb ->
+            runCatching { connectivityManager.unregisterNetworkCallback(cb) }
+                .onFailure { Log.w(TAG, "Failed to unregister Wi-Fi callback", it) }
+        }
+        wifiCallback = null
+    }
+
+    private fun unregisterCellularCallback() {
+        cellularCallback?.let { cb ->
+            runCatching { connectivityManager.unregisterNetworkCallback(cb) }
+                .onFailure { Log.w(TAG, "Failed to unregister Cellular callback", it) }
+        }
+        cellularCallback = null
+    }
+
     private fun requestTransportNetwork(transport: Int) {
         val request = NetworkRequest.Builder()
             .addTransportType(transport)
@@ -333,28 +433,40 @@ class DualNetworkManager(
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 val caps = connectivityManager.getNetworkCapabilities(network)
+                val lp = connectivityManager.getLinkProperties(network)
                 val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
                 val signal = extractSignalDbm(caps)
+                val hasV6 = hasGlobalIpv6(lp)
 
                 if (transport == NetworkCapabilities.TRANSPORT_WIFI) {
                     wifiNetwork = network
                     wifiValidated = validated
+                    wifiHasIpv6 = hasV6
                     wifiSignalDbm = signal
-                    Log.i(TAG, "Wi-Fi available (validated=$validated)")
+                    Log.i(TAG, "Wi-Fi available (validated=$validated, ipv6=$hasV6)")
                 } else {
                     cellularNetwork = network
                     cellularValidated = validated
+                    cellularHasIpv6 = hasV6
                     cellularSignalDbm = signal
                     cellularTimeoutJob?.cancel()
                     _state.update {
                         it.copy(cellularSleepWarning = CellularSleepWarning(isVisible = false))
                     }
-                    Log.i(TAG, "Cellular available (validated=$validated)")
+                    Log.i(TAG, "Cellular available (validated=$validated, ipv6=$hasV6)")
                 }
 
                 onUnderlyingNetworksChanged?.invoke(getUnderlyingNetworks())
                 publishState()
-                scope.launch { probeSingleLink(if (transport == NetworkCapabilities.TRANSPORT_WIFI) LinkType.WIFI else LinkType.CELLULAR, network) }
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                val hasV6 = hasGlobalIpv6(linkProperties)
+                if (transport == NetworkCapabilities.TRANSPORT_WIFI && wifiNetwork == network) {
+                    wifiHasIpv6 = hasV6
+                } else if (transport == NetworkCapabilities.TRANSPORT_CELLULAR && cellularNetwork == network) {
+                    cellularHasIpv6 = hasV6
+                }
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
@@ -365,7 +477,8 @@ class DualNetworkManager(
                     wifiValidated = validated
                     wifiSignalDbm = signal
                     if (prevValidated && !validated) {
-                        Log.w(TAG, "Wi-Fi lost internet validation — instant failover enabled")
+                        Log.w(TAG, "Wi-Fi lost internet validation — resuming Cellular immediately")
+                        exitEcoIdle()
                     }
                 } else {
                     cellularValidated = validated
@@ -378,23 +491,28 @@ class DualNetworkManager(
                 if (transport == NetworkCapabilities.TRANSPORT_WIFI && wifiNetwork == network) {
                     wifiNetwork = null
                     wifiValidated = false
+                    wifiHasIpv6 = false
                     wifiSignalDbm = null
                     wifiLatencyMs.set(-1)
-                    Log.w(TAG, "Wi-Fi lost — routing immediately to Cellular")
+                    Log.w(TAG, "Wi-Fi lost — exiting Eco Idle to route immediately on Cellular")
+                    exitEcoIdle()
                 } else if (transport == NetworkCapabilities.TRANSPORT_CELLULAR && cellularNetwork == network) {
                     cellularNetwork = null
                     cellularValidated = false
+                    cellularHasIpv6 = false
                     cellularSignalDbm = null
                     cellLatencyMs.set(-1)
                     Log.w(TAG, "Cellular lost")
-                    startCellularTimeoutWatchdog()
+                    if (!ecoIdleActive) {
+                        startCellularTimeoutWatchdog()
+                    }
                 }
                 onUnderlyingNetworksChanged?.invoke(getUnderlyingNetworks())
                 publishState()
             }
 
             override fun onUnavailable() {
-                if (transport == NetworkCapabilities.TRANSPORT_CELLULAR) {
+                if (transport == NetworkCapabilities.TRANSPORT_CELLULAR && !ecoIdleActive) {
                     _state.update {
                         it.copy(
                             cellularSleepWarning = CellularSleepWarning(
@@ -427,7 +545,7 @@ class DualNetworkManager(
         cellularTimeoutJob?.cancel()
         cellularTimeoutJob = scope.launch {
             delay(CELLULAR_ACQUIRE_TIMEOUT_MS)
-            if (isActiveAcquisition.get() && wifiNetwork != null && cellularNetwork == null) {
+            if (isActiveAcquisition.get() && !ecoIdleActive && wifiNetwork != null && cellularNetwork == null) {
                 Log.w(TAG, "Cellular acquisition timed out while Wi-Fi is active; exposing sleep warning")
                 _state.update {
                     it.copy(
@@ -441,81 +559,32 @@ class DualNetworkManager(
         }
     }
 
-    private fun startTelemetryLoop() {
-        telemetryJob?.cancel()
+    /**
+     * Runs the telemetry ticker ONLY when acquisition is active, the screen is interactive,
+     * and the UI is visible — completely canceling it during screen-off / idle Doze.
+     */
+    private fun updateTelemetryLoopState() {
+        val shouldRun = isActiveAcquisition.get() && isScreenInteractive && isUiVisible && !ecoIdleActive
+        if (!shouldRun) {
+            telemetryJob?.cancel()
+            telemetryJob = null
+            return
+        }
+        if (telemetryJob?.isActive == true) return
         prevSampleTimeMs = System.currentTimeMillis()
         telemetryJob = scope.launch {
-            while (isActive && isActiveAcquisition.get()) {
+            while (isActive && isActiveAcquisition.get() && isScreenInteractive && isUiVisible && !ecoIdleActive) {
                 delay(TELEMETRY_INTERVAL_MS)
                 publishState()
             }
         }
     }
 
-    /**
-     * Measures TCP handshake RTT on both bound interfaces every 10 seconds and updates
-     * the [WeightedRoundRobinScheduler] adaptive weights.
-     */
-    private fun startAdaptiveProbeLoop() {
-        adaptiveProbeJob?.cancel()
-        adaptiveProbeJob = scope.launch {
-            while (isActive && isActiveAcquisition.get()) {
-                val wifi = wifiNetwork
-                val cell = cellularNetwork
-
-                val wifiProbeJob = launch {
-                    if (wifi != null) probeSingleLink(LinkType.WIFI, wifi)
-                }
-                val cellProbeJob = launch {
-                    if (cell != null) probeSingleLink(LinkType.CELLULAR, cell)
-                }
-                wifiProbeJob.join()
-                cellProbeJob.join()
-
-                val cur = _state.value
-                scheduler.updateAdaptiveMetrics(
-                    wifiAvailable = isLinkUsable(LinkType.WIFI),
-                    wifiLatencyMs = wifiLatencyMs.get(),
-                    wifiThroughputBps = cur.wifi.downloadBps + cur.wifi.uploadBps,
-                    cellularAvailable = isLinkUsable(LinkType.CELLULAR),
-                    cellularLatencyMs = cellLatencyMs.get(),
-                    cellularThroughputBps = cur.cellular.downloadBps + cur.cellular.uploadBps
-                )
-                publishState()
-                delay(PROBE_INTERVAL_MS)
-            }
-        }
-    }
-
-    private fun probeSingleLink(type: LinkType, network: Network) {
-        val socket = Socket()
-        val startNs = System.nanoTime()
-        try {
-            // Protect probe socket before binding so probes never loop into the TUN interface.
-            socketProtector?.invoke(socket)
-            network.bindSocket(socket)
-            socket.tcpNoDelay = true
-            socket.connect(InetSocketAddress(PROBE_HOST, PROBE_PORT), PROBE_CONNECT_TIMEOUT_MS)
-            val rttMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-            when (type) {
-                LinkType.WIFI -> wifiLatencyMs.set(rttMs)
-                LinkType.CELLULAR -> cellLatencyMs.set(rttMs)
-            }
-        } catch (_: Exception) {
-            when (type) {
-                LinkType.WIFI -> wifiLatencyMs.set(-1)
-                LinkType.CELLULAR -> cellLatencyMs.set(-1)
-            }
-        } finally {
-            runCatching { socket.close() }
-        }
-    }
-
-    private fun hasGlobalIpv6(lp: android.net.LinkProperties?): Boolean {
+    private fun hasGlobalIpv6(lp: LinkProperties?): Boolean {
         if (lp == null) return false
         return lp.linkAddresses.any { la ->
             val addr = la.address
-            addr is java.net.Inet6Address &&
+            addr is Inet6Address &&
                 !addr.isLinkLocalAddress &&
                 !addr.isLoopbackAddress &&
                 (addr.address[0].toInt() and 0xfe) != 0xfc
@@ -544,8 +613,27 @@ class DualNetworkManager(
 
         val wifiUsable = isLinkUsable(LinkType.WIFI)
         val cellUsable = isLinkUsable(LinkType.CELLULAR)
+
+        // Update auto-adaptive weights passively from real traffic every 10 s when active.
+        if (scheduler.getMode() == RoutingMode.AUTO_ADAPTIVE &&
+            !ecoIdleActive &&
+            (nowMs - lastAdaptiveUpdateMs) >= ADAPTIVE_REWEIGHT_INTERVAL_MS &&
+            (wifiDownBps + wifiUpBps + cellDownBps + cellUpBps) > 0L
+        ) {
+            lastAdaptiveUpdateMs = nowMs
+            scheduler.updateAdaptiveMetrics(
+                wifiAvailable = wifiUsable,
+                wifiLatencyMs = wifiLatencyMs.get(),
+                wifiThroughputBps = wifiDownBps + wifiUpBps,
+                cellularAvailable = cellUsable,
+                cellularLatencyMs = cellLatencyMs.get(),
+                cellularThroughputBps = cellDownBps + cellUpBps
+            )
+        }
+
         val effectiveWifiWeight = scheduler.getEffectiveWifiWeightPercent(wifiUsable, cellUsable)
         val effectiveCellWeight = (100 - effectiveWifiWeight).coerceIn(0, 100)
+        val powerMode = if (ecoIdleActive) PowerMode.ECO_IDLE else PowerMode.ACTIVE_DUAL_LINK
 
         val wifiStatus = resolveLinkStatus(
             connected = wifiNetwork != null,
@@ -565,6 +653,8 @@ class DualNetworkManager(
         _state.update { prev ->
             prev.copy(
                 routingMode = scheduler.getMode(),
+                powerMode = powerMode,
+                keepCellularStandbyScreenOff = keepCellularStandbyScreenOff,
                 manualWifiWeightPercent = scheduler.getManualWifiWeight(),
                 effectiveWifiWeightPercent = effectiveWifiWeight,
                 wifi = LinkTelemetry(
@@ -634,6 +724,7 @@ class DualNetworkManager(
         cellActiveFlows.set(0)
         wifiLatencyMs.set(-1)
         cellLatencyMs.set(-1)
+        lastAdaptiveUpdateMs = 0L
         prevSampleTimeMs = System.currentTimeMillis()
     }
 }

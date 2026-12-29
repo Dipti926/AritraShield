@@ -532,7 +532,7 @@ class AritraShieldVpnService : VpnService() {
                         )
                     }
                 }
-                delay(2000)
+                delay(4000)
             }
         }
     }

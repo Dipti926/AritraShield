@@ -92,6 +92,10 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.BYPASSED_PACKAGES] ?: emptySet()
     }
 
+    val keepCellularStandbyScreenOff: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.KEEP_CELLULAR_STANDBY_SCREEN_OFF] ?: false
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -133,6 +137,10 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setBlockQuic(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BLOCK_QUIC] = enabled }
+    }
+
+    suspend fun setKeepCellularStandbyScreenOff(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.KEEP_CELLULAR_STANDBY_SCREEN_OFF] = enabled }
     }
 
     suspend fun toggleBypassedPackage(pkg: String, bypassed: Boolean) {

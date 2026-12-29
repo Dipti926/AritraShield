@@ -55,15 +55,16 @@ class TunPacketForwarder(
         private const val QUIC_PORT = 443
 
         private const val DNS_IDLE_TIMEOUT_MS = 10_000L
-        private const val UDP_IDLE_TIMEOUT_MS = 60_000L
+        private const val UDP_IDLE_TIMEOUT_MS = 45_000L
         private const val TCP_IDLE_TIMEOUT_MS = 120_000L
         private const val TCP_HALF_CLOSE_TIMEOUT_MS = 60_000L
-        private const val SWEEP_INTERVAL_SECONDS = 15L
+        private const val SWEEP_INTERVAL_SECONDS = 60L
 
         private const val TCP_CONNECT_TIMEOUT_MS = 8_000
         private const val UDP_SO_TIMEOUT_MS = 2_000
         private const val TCP_SO_TIMEOUT_MS = 2_000
         private const val SOCKET_BUFFER_BYTES = 256 * 1024
+        private const val MAX_POOLED_BUFFERS = 64
 
         // Clamp segment payloads safely below MTU 1400 (IPv4 header 20 + TCP 20 = 40; IPv6 40 + 20 = 60)
         private const val MAX_TCP_MSS_IPV4 = 1360
@@ -79,9 +80,34 @@ class TunPacketForwarder(
     private val tcpSessions = ConcurrentHashMap<FlowKey, TcpSession>()
     private val udpSessions = ConcurrentHashMap<FlowKey, UdpSession>()
 
-    private val ioExecutor = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "dual-tun-io").apply { isDaemon = true }
+    // Reusable ByteArray pool to eliminate per-packet GC churn on active transfers.
+    private val bufferPoolLock = Any()
+    private val bufferPool = ArrayDeque<ByteArray>(MAX_POOLED_BUFFERS)
+    private val poolBufferSize = maxOf(mtu, 2048)
+
+    private fun borrowBuffer(): ByteArray = synchronized(bufferPoolLock) {
+        bufferPool.pollFirst()
+    } ?: ByteArray(poolBufferSize)
+
+    private fun recycleBuffer(buf: ByteArray) {
+        if (buf.size != poolBufferSize) return
+        synchronized(bufferPoolLock) {
+            if (bufferPool.size < MAX_POOLED_BUFFERS) {
+                bufferPool.addLast(buf)
+            }
+        }
     }
+
+    // Bounded IO pool with core thread timeout so idle threads exit to 0 during device sleep.
+    private val ioExecutor = java.util.concurrent.ThreadPoolExecutor(
+        4,
+        64,
+        30L,
+        TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue(),
+        { runnable -> Thread(runnable, "dual-tun-io").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
     private val reaperExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "dual-tun-reaper").apply { isDaemon = true }
     }
@@ -127,6 +153,7 @@ class TunPacketForwarder(
 
         reaperExecutor.shutdownNow()
         ioExecutor.shutdownNow()
+        synchronized(bufferPoolLock) { bufferPool.clear() }
         Log.i(TAG, "Stopped TUN forwarder")
     }
 
@@ -348,39 +375,43 @@ class TunPacketForwarder(
         }
 
         fun receiveLoop() {
-            val recvBuf = ByteArray(2048)
+            val recvBuf = borrowBuffer()
             val dp = DatagramPacket(recvBuf, recvBuf.size)
-            while (running.get() && !closed.get()) {
-                try {
-                    socket.receive(dp)
-                    val len = dp.length
-                    if (len > 0) {
-                        lastActiveMs.set(System.currentTimeMillis())
-                        networkManager.recordBytes(linkType, rxBytes = len.toLong())
-                        val responsePacket = IpPacketParser.buildUdpPacket(
-                            ipVersion = ipVersion,
-                            srcIp = remoteIp,
-                            dstIp = clientIp,
-                            srcPort = remotePort,
-                            dstPort = clientPort,
-                            payload = recvBuf,
-                            payloadOffset = 0,
-                            payloadLength = len
-                        )
-                        writeToTun(responsePacket)
-                    }
-                } catch (_: SocketTimeoutException) {
-                    if (System.currentTimeMillis() - lastActiveMs.get() > idleTimeoutMs) {
+            try {
+                while (running.get() && !closed.get()) {
+                    try {
+                        socket.receive(dp)
+                        val len = dp.length
+                        if (len > 0) {
+                            lastActiveMs.set(System.currentTimeMillis())
+                            networkManager.recordBytes(linkType, rxBytes = len.toLong())
+                            val responsePacket = IpPacketParser.buildUdpPacket(
+                                ipVersion = ipVersion,
+                                srcIp = remoteIp,
+                                dstIp = clientIp,
+                                srcPort = remotePort,
+                                dstPort = clientPort,
+                                payload = recvBuf,
+                                payloadOffset = 0,
+                                payloadLength = len
+                            )
+                            writeToTun(responsePacket)
+                        }
+                    } catch (_: SocketTimeoutException) {
+                        if (System.currentTimeMillis() - lastActiveMs.get() > idleTimeoutMs) {
+                            break
+                        }
+                    } catch (_: IOException) {
+                        // If socket was swapped during DNS failover, continue on the new socket.
+                        if (closed.get()) break
+                        if (failoverAttempted.get()) continue
                         break
                     }
-                } catch (_: IOException) {
-                    // If socket was swapped during DNS failover, continue on the new socket.
-                    if (closed.get()) break
-                    if (failoverAttempted.get()) continue
-                    break
                 }
+            } finally {
+                recycleBuffer(recvBuf)
+                close()
             }
-            close()
         }
 
         fun close() {
@@ -551,47 +582,51 @@ class TunPacketForwarder(
                 return
             }
 
-            val buf = ByteArray(maxPayload)
-            while (running.get() && !closed.get()) {
-                val read = try {
-                    remoteIn.read(buf)
-                } catch (_: SocketTimeoutException) {
-                    val timeout = if (clientFinReceived) TCP_HALF_CLOSE_TIMEOUT_MS else TCP_IDLE_TIMEOUT_MS
-                    if (System.currentTimeMillis() - lastActiveMs.get() > timeout) break
-                    continue
-                } catch (_: IOException) {
-                    break
-                }
-
-                if (read < 0) {
-                    sendFinAck()
-                    break
-                }
-                if (read > 0) {
-                    lastActiveMs.set(System.currentTimeMillis())
-                    networkManager.recordBytes(linkType, rxBytes = read.toLong())
-                    val dataPkt = synchronized(stateLock) {
-                        val seq = serverSeq
-                        val ack = clientNextExpectedSeq
-                        serverSeq = (serverSeq + read.toLong()) and 0xFFFFFFFFL
-                        IpPacketParser.buildTcpPacket(
-                            ipVersion = ipVersion,
-                            srcIp = remoteIp,
-                            dstIp = clientIp,
-                            srcPort = remotePort,
-                            dstPort = clientPort,
-                            seqNum = seq,
-                            ackNum = ack,
-                            flags = IpPacketParser.TCP_FLAG_PSH or IpPacketParser.TCP_FLAG_ACK,
-                            payload = buf,
-                            payloadOffset = 0,
-                            payloadLength = read
-                        )
+            val buf = borrowBuffer()
+            try {
+                while (running.get() && !closed.get()) {
+                    val read = try {
+                        remoteIn.read(buf, 0, maxPayload)
+                    } catch (_: SocketTimeoutException) {
+                        val timeout = if (clientFinReceived) TCP_HALF_CLOSE_TIMEOUT_MS else TCP_IDLE_TIMEOUT_MS
+                        if (System.currentTimeMillis() - lastActiveMs.get() > timeout) break
+                        continue
+                    } catch (_: IOException) {
+                        break
                     }
-                    writeToTun(dataPkt)
+
+                    if (read < 0) {
+                        sendFinAck()
+                        break
+                    }
+                    if (read > 0) {
+                        lastActiveMs.set(System.currentTimeMillis())
+                        networkManager.recordBytes(linkType, rxBytes = read.toLong())
+                        val dataPkt = synchronized(stateLock) {
+                            val seq = serverSeq
+                            val ack = clientNextExpectedSeq
+                            serverSeq = (serverSeq + read.toLong()) and 0xFFFFFFFFL
+                            IpPacketParser.buildTcpPacket(
+                                ipVersion = ipVersion,
+                                srcIp = remoteIp,
+                                dstIp = clientIp,
+                                srcPort = remotePort,
+                                dstPort = clientPort,
+                                seqNum = seq,
+                                ackNum = ack,
+                                flags = IpPacketParser.TCP_FLAG_PSH or IpPacketParser.TCP_FLAG_ACK,
+                                payload = buf,
+                                payloadOffset = 0,
+                                payloadLength = read
+                            )
+                        }
+                        writeToTun(dataPkt)
+                    }
                 }
+            } finally {
+                recycleBuffer(buf)
+                close()
             }
-            close()
         }
 
         fun handleClientPacket(packet: ParsedPacket, payload: ByteArray) {
@@ -750,6 +785,7 @@ class TunPacketForwarder(
 
     private fun reapIdleSessions() {
         if (!running.get()) return
+        if (udpSessions.isEmpty() && tcpSessions.isEmpty()) return
         val now = System.currentTimeMillis()
         udpSessions.values.forEach { session ->
             if (now - session.lastActiveMs.get() > session.idleTimeoutMs) {

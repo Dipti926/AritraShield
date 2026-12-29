@@ -2,6 +2,33 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v2.9.0] — 2026-12-29
+
+### Improved (Idle Battery Drain & 5G/Cellular Radio Optimization)
+- **Eco Idle screen-off Cellular release (`DualVpnService.kt`, `DualNetworkManager.kt`):**
+  - Added `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` `BroadcastReceiver` (with `PowerManager.isInteractive` check) and clean unregistration in `onDestroy()`.
+  - After a **45 s grace period** with screen off and no high-throughput transfer (>128 KB/s), unregisters the secondary Cellular `NetworkCallback` so the 5G/LTE modem can sleep while Wi-Fi handles background traffic.
+  - Immediately re-requests Cellular when the screen turns back ON or if primary Wi-Fi disconnects / loses validation.
+- **Eliminated active background probes & idle polling loops:**
+  - Removed the 10-second active TCP ping loop (`startAdaptiveProbeLoop()`) from `DualNetworkManager.kt` — RTT and auto-adaptive weights are now driven strictly passively from real user traffic (`recordPassiveRtt()` / `recordBytes()`).
+  - Canceled `DualNetworkManager`'s telemetry ticker completely while screen is off or UI is not visible (`Lifecycle.Event.ON_STOP`); slowed active UI sampling to `2 s`.
+  - Suspended `DualLaneNetworkManager` sampling loop and `UnifiedNetworkEngineRepository` DNS log drainer completely while screen is off (`screenInteractive.first { it }`), instead of polling every 5–8 s.
+  - Confirmed zero `PowerManager.WakeLock` / `PARTIAL_WAKE_LOCK` usage across the entire codebase.
+- **Throttled foreground notifications:**
+  - `DualVpnService`: stops live notification polling when screen is off (posts one static `"Eco Idle · Wi-Fi"` notification), and throttles active updates to **4 s max** only when text changes.
+  - `AritraShieldVpnService`: throttled live notification interval from `2 s` → **`4 s`**.
+- **Socket, NAT & GC memory efficiency (`TunPacketForwarder.kt`):**
+  - Lowered idle UDP NAT timeout from `60 s` → **`45 s`** and slowed idle reaper interval from `15 s` → **`60 s`** (skipping empty sweeps).
+  - Added a capped reusable `ByteArray` buffer pool (`MAX_POOLED_BUFFERS = 64`) for UDP/TCP receive loops to cut per-packet GC churn.
+  - Replaced unbounded `Executors.newCachedThreadPool` with a bounded `ThreadPoolExecutor` (core 4, max 64, 30 s keep-alive, `allowCoreThreadTimeOut(true)`) so idle threads exit to 0 during device sleep.
+
+### Added (Power Mode Indicator & Battery-Saver Toggle)
+- **`PowerMode` diagnostics badge (`Active Dual-Link` / `Eco Idle`)** displayed inside the **Balancer** hero card (`LoadBalancerDashboardScreen.kt`).
+- **"Keep Cellular Standby While Screen Off" toggle** (default: **OFF**) persisted via DataStore (`AritraShieldPreferences.kt`) for users who want instant background dual-link downloads at the cost of higher battery use.
+
+### Kept & Verified
+- All existing TCP/UDP forwarding, MSS clamping, Happy Eyeballs IPv6/QUIC fallback, Force TCP/HTTP2, AdBlock, and Shizuku firewall features remain intact.
+
 ## [v2.8.1] — 2026-12-28
 
 ### Fixed (Dual-Network Stall ~137 B/s, Webpages & YouTube)

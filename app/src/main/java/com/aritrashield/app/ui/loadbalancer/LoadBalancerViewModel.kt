@@ -31,6 +31,7 @@ class LoadBalancerViewModel(application: Application) : AndroidViewModel(applica
     private val appContext = application.applicationContext
     private val networkManager = DualVpnService.getOrCreateNetworkManager(appContext)
     private val appRoutingRepo = DualVpnService.getOrCreateAppRoutingRepository(appContext)
+    private val preferences = com.aritrashield.app.data.prefs.AritraShieldPreferences(appContext)
     private val speedTestRunner = DualSpeedTestRunner(networkManager)
 
     val networkState: StateFlow<DualNetworkState> = networkManager.state
@@ -80,6 +81,11 @@ class LoadBalancerViewModel(application: Application) : AndroidViewModel(applica
 
     init {
         viewModelScope.launch {
+            preferences.keepCellularStandbyScreenOff.collect { keep ->
+                networkManager.setKeepCellularStandbyScreenOff(keep)
+            }
+        }
+        viewModelScope.launch {
             networkManager.state.collect { state ->
                 if (state.isRunning && state.sessionStartTimeMs > 0L) {
                     startConnectionTimer(state.sessionStartTimeMs)
@@ -121,6 +127,17 @@ class LoadBalancerViewModel(application: Application) : AndroidViewModel(applica
 
     fun updateWifiWeightPercent(percent: Int) {
         networkManager.setManualWifiWeight(percent.coerceIn(0, 100))
+    }
+
+    fun setKeepCellularStandbyScreenOff(enabled: Boolean) {
+        networkManager.setKeepCellularStandbyScreenOff(enabled)
+        viewModelScope.launch {
+            preferences.setKeepCellularStandbyScreenOff(enabled)
+        }
+    }
+
+    fun setUiVisible(visible: Boolean) {
+        networkManager.setUiVisible(visible)
     }
 
     fun dismissCellularSleepWarning() {

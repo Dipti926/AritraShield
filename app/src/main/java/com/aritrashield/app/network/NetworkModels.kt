@@ -82,6 +82,14 @@ data class CellularSleepWarning(
 )
 
 /**
+ * Current radio & battery power mode of the dual-network engine.
+ */
+enum class PowerMode(val label: String) {
+    ACTIVE_DUAL_LINK("Active Dual-Link"),
+    ECO_IDLE("Eco Idle")
+}
+
+/**
  * Aggregate state exposed by [DualNetworkManager] and [DualVpnService].
  */
 data class DualNetworkState(
@@ -89,6 +97,8 @@ data class DualNetworkState(
     val isStarting: Boolean = false,
     val sessionStartTimeMs: Long = 0L,
     val routingMode: RoutingMode = RoutingMode.WEIGHTED,
+    val powerMode: PowerMode = PowerMode.ACTIVE_DUAL_LINK,
+    val keepCellularStandbyScreenOff: Boolean = false,
     val manualWifiWeightPercent: Int = 70,
     val effectiveWifiWeightPercent: Int = 70,
     val wifi: LinkTelemetry = LinkTelemetry(type = LinkType.WIFI, assignedWeightPercent = 70),

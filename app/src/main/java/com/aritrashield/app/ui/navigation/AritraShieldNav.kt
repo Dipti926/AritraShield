@@ -208,7 +208,9 @@ fun AritraShieldRoot(
                             launchSingleTop = true
                         }
                     },
-                    onDismissCellularWarning = loadBalancerViewModel::dismissCellularSleepWarning
+                    onDismissCellularWarning = loadBalancerViewModel::dismissCellularSleepWarning,
+                    onToggleKeepCellularStandby = loadBalancerViewModel::setKeepCellularStandbyScreenOff,
+                    onUiVisibilityChanged = loadBalancerViewModel::setUiVisible
                 )
             }
             composable(ROUTE_APP_ROUTING) {

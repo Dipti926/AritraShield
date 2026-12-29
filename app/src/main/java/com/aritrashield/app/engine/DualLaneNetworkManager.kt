@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -385,9 +386,12 @@ class DualLaneNetworkManager(context: Context) {
         lastSampleMs = System.currentTimeMillis()
         sampleJob = scope.launch {
             while (isActive && isMonitoring) {
-                // Slow polling drastically when screen is off to minimize battery drain.
-                val interactive = AritraShieldVpnService.screenInteractive.value
-                delay(if (interactive) 1000L else 5000L)
+                // Suspend completely while screen is off to eliminate idle CPU wakeups.
+                if (!AritraShieldVpnService.screenInteractive.value) {
+                    AritraShieldVpnService.screenInteractive.first { it }
+                    continue
+                }
+                delay(2000L)
                 updateStatsFromEngine(currentTracked())
             }
         }

@@ -89,8 +89,11 @@ class UnifiedNetworkEngineRepository(
                 if (AritraShieldVpnService.engineState.value != EngineState.RUNNING) {
                     AritraShieldVpnService.engineState.first { it == EngineState.RUNNING }
                 }
-                val interactive = AritraShieldVpnService.screenInteractive.value
-                kotlinx.coroutines.delay(if (interactive) 2000L else 8000L)
+                if (!AritraShieldVpnService.screenInteractive.value) {
+                    AritraShieldVpnService.screenInteractive.first { it }
+                    continue
+                }
+                kotlinx.coroutines.delay(3000L)
                 val raw = runCatching { netmerge.Netmerge.drainDnsLogs() }.getOrNull()
                 if (!raw.isNullOrBlank() && raw != "[]") {
                     runCatching {

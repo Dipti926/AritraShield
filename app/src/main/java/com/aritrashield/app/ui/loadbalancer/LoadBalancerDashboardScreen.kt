@@ -140,13 +140,14 @@ fun LoadBalancerDashboardScreen(
             }
         }
 
-        // Central Connect / Disconnect Toggle + Timer + Active Mode Badge
+        // Central Connect / Disconnect Toggle + Timer + Active Mode & Power Badge
         item {
             ConnectHeroCard(
                 isRunning = state.isRunning,
                 isStarting = state.isStarting,
                 elapsedDurationMs = elapsedDurationMs,
                 routingMode = state.routingMode,
+                powerMode = state.powerMode,
                 combinedDownloadBps = state.combinedDownloadBps,
                 combinedUploadBps = state.combinedUploadBps,
                 onToggleConnection = onToggleConnection
@@ -189,6 +190,43 @@ fun LoadBalancerDashboardScreen(
                 result = speedTestResult,
                 onRunSpeedTest = onRunSpeedTest
             )
+        }
+
+        // Battery-Saver Radio Control Card
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Keep Cellular Standby While Screen Off",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = if (state.keepCellularStandbyScreenOff) {
+                                "Cellular radio stays awake for instant background downloads (higher battery use)."
+                            } else {
+                                "Eco Idle releases Cellular 45 s after screen off when Wi-Fi is healthy."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.keepCellularStandbyScreenOff,
+                        onCheckedChange = onToggleKeepCellularStandby
+                    )
+                }
+            }
         }
 
         // App Routing Entry Card
@@ -309,6 +347,7 @@ private fun ConnectHeroCard(
     isStarting: Boolean,
     elapsedDurationMs: Long,
     routingMode: RoutingMode,
+    powerMode: PowerMode,
     combinedDownloadBps: Long,
     combinedUploadBps: Long,
     onToggleConnection: () -> Unit
@@ -342,17 +381,38 @@ private fun ConnectHeroCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Active mode badge
-            Surface(
-                shape = CircleShape,
-                color = contentColor.copy(alpha = 0.12f)
+            // Active mode & power-mode badges
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (isRunning) "${routingMode.label} Active" else routingMode.label,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = contentColor,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = contentColor.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        text = if (isRunning) "${routingMode.label} Active" else routingMode.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = contentColor,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+                val powerTint = if (powerMode == PowerMode.ECO_IDLE) {
+                    Color(0xFF1B8A5A)
+                } else {
+                    contentColor
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = powerTint.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = powerMode.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = powerTint,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
 
             // Large central Connect / Disconnect circular button
