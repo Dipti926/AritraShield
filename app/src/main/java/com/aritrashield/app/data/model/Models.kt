@@ -69,9 +69,34 @@ data class DiagLogItem(
     val timestamp: Long
 )
 
+enum class PowerProfile(val label: String, val description: String) {
+    ULTRA_ECO(
+        label = "Ultra-Eco",
+        description = "Zero-Copy DNS-Only TUN on healthy link; shifts to Full-Tunnel (MTU 8500) only when Wi-Fi lags/drops or Boost is tapped"
+    ),
+    SMART_SPILLOVER(
+        label = "Smart Spillover",
+        description = "Full-Tunnel (MTU 8500), Wi-Fi-first with lazy Cellular wakeup only under heavy parallel streams"
+    ),
+    MAX_SPEED(
+        label = "Max Speed",
+        description = "Full-Tunnel (MTU 8500) with both Wi-Fi + Cellular actively bound"
+    )
+}
+
+enum class TunMode(val label: String, val shortLabel: String) {
+    DNS_ONLY("Mode A · Zero-Copy DNS-Only (0% Proxy CPU)", "DNS-Only"),
+    FULL_TUNNEL("Mode B · Full-Tunnel Bonding (MTU 8500)", "Full-Tunnel")
+}
+
 data class DualLaneStats(
     val enabled: Boolean = false,
     val mode: DualLaneMode = DualLaneMode.SMART_BALANCE,
+    val powerProfile: PowerProfile = PowerProfile.ULTRA_ECO,
+    val tunMode: TunMode = TunMode.DNS_ONLY,
+    val boostNowActive: Boolean = false,
+    val cellularRadioRequested: Boolean = false,
+    val appCpuSeconds: Double = 0.0,
     val wifi: NetworkInterfaceStats = NetworkInterfaceStats(
         name = "Wi-Fi",
         isConnected = false,

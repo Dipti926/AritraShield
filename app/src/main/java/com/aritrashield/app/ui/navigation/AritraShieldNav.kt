@@ -253,6 +253,18 @@ fun AritraShieldRoot(
                     onRunSpeedTest = {
                         scope.launch { engineRepository.runSpeedTest() }
                     },
+                    onSelectPowerProfile = { profile ->
+                        scope.launch {
+                            appRef.preferences.setPowerProfile(profile)
+                            appRef.dualLaneNetworkManager.setPowerProfile(profile)
+                        }
+                    },
+                    onToggleBoostNow = { active ->
+                        appRef.dualLaneNetworkManager.setBoostNow(active)
+                    },
+                    onUiVisibilityChanged = { visible ->
+                        appRef.dualLaneNetworkManager.setUiVisible(visible)
+                    },
                     blockQuic = blockQuic,
                     onToggleBlockQuic = adBlockViewModel::setBlockQuic,
                     bypassedPackages = bypassedPackages,

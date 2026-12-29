@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aritrashield.app.data.model.DualLaneMode
+import com.aritrashield.app.data.model.PowerProfile
 import com.aritrashield.app.data.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -23,6 +24,7 @@ class AritraShieldPreferences(private val context: Context) {
         val ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
         val DUAL_LANE_ENABLED = booleanPreferencesKey("dual_lane_enabled")
         val DUAL_LANE_MODE = stringPreferencesKey("dual_lane_mode")
+        val POWER_PROFILE = stringPreferencesKey("power_profile")
         val ENGINE_AUTO_START = booleanPreferencesKey("engine_auto_start")
         val DNS_WHITELIST = stringSetPreferencesKey("dns_whitelist")
         val DNS_BLACKLIST = stringSetPreferencesKey("dns_blacklist")
@@ -56,6 +58,11 @@ class AritraShieldPreferences(private val context: Context) {
     val dualLaneMode: Flow<DualLaneMode> = context.dataStore.data.map { prefs ->
         val raw = prefs[Keys.DUAL_LANE_MODE] ?: DualLaneMode.SMART_BALANCE.name
         runCatching { DualLaneMode.valueOf(raw) }.getOrDefault(DualLaneMode.SMART_BALANCE)
+    }
+
+    val powerProfile: Flow<PowerProfile> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.POWER_PROFILE] ?: PowerProfile.ULTRA_ECO.name
+        runCatching { PowerProfile.valueOf(raw) }.getOrDefault(PowerProfile.ULTRA_ECO)
     }
 
     val engineAutoStart: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -122,6 +129,10 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setDualLaneMode(mode: DualLaneMode) {
         context.dataStore.edit { it[Keys.DUAL_LANE_MODE] = mode.name }
+    }
+
+    suspend fun setPowerProfile(profile: PowerProfile) {
+        context.dataStore.edit { it[Keys.POWER_PROFILE] = profile.name }
     }
 
     suspend fun setEngineAutoStart(enabled: Boolean) {

@@ -269,15 +269,16 @@ class DnsFilterEngine(
     suspend fun resolve(
         queryPayload: ByteArray,
         vpnService: VpnService,
-        dualLaneManager: DualLaneNetworkManager
+        dualLaneManager: DualLaneNetworkManager,
+        suppressIpv6: Boolean = true
     ): ByteArray {
         val parsed = parseDnsQuestion(queryPayload)
             ?: return forwardDnsQuery(queryPayload, vpnService, dualLaneManager)
                 ?: buildServFail(queryPayload)
 
-        // Return empty NOERROR for AAAA so apps stay on IPv4 inside the tunnel.
-        // This keeps Wi-Fi + Cellular bonding active even on IPv6-only/CLAT mobile networks.
-        if (parsed.queryType == 28) {
+        // Return empty NOERROR for AAAA only inside Full-Tunnel mode so bonding stays IPv4-consistent.
+        // In Zero-Copy DNS-Only mode, native kernel IPv6 works at full speed with zero proxy overhead.
+        if (suppressIpv6 && parsed.queryType == 28) {
             return buildEmptyNoError(queryPayload, parsed)
         }
 

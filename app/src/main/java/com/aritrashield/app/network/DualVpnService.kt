@@ -62,16 +62,14 @@ class DualVpnService : VpnService() {
 
         private const val TUN_IPV4 = "10.0.0.2"
         private const val TUN_IPV6 = "fd00::2"
-        // 1420 minimizes packet count/syscalls during video streaming while avoiding 464XLAT fragmentation.
-        private const val TUN_MTU = 1420
+        // MTU 8500 passes coalesced frames (~6x fewer syscalls during video streaming); outbound MSS stays clamped.
+        private const val TUN_MTU = 8500
 
         private const val CHANNEL_ID = "dual_network_lb_channel"
         private const val NOTIFICATION_ID = 3042
 
-        // Wait 30s after screen-off before releasing Cellular so brief glances don't thrash the modem.
-        private const val ECO_IDLE_GRACE_MS = 30_000L
-        // Throttle live notification updates to at most once every 5 seconds when screen is on.
-        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 5_000L
+        // Release Cellular 10s after screen-off so the 5G/LTE modem drops out of RRC_CONNECTED tail state.
+        private const val ECO_IDLE_GRACE_MS = 10_000L
 
         @Volatile
         private var sharedNetworkManager: DualNetworkManager? = null
@@ -452,8 +450,8 @@ class DualVpnService : VpnService() {
             manager?.notify(
                 NOTIFICATION_ID,
                 buildStaticNotification(
-                    title = "AritraShield · Eco Idle",
-                    text = "Primary link: $linkLabel · Battery-saver active"
+                    title = "AritraShield · Ultra-Eco",
+                    text = "Primary link: $linkLabel · 0 background polling"
                 )
             )
         }
@@ -461,21 +459,14 @@ class DualVpnService : VpnService() {
 
     private fun startNotificationLoop() {
         notificationJob?.cancel()
+        notificationJob = null
+        val snapshot = networkManager.state.value
+        val key = "active|${snapshot.wifi.status}|${snapshot.cellular.status}|${snapshot.routingMode}|${snapshot.powerMode}"
+        if (key == lastNotificationKey) return
+        lastNotificationKey = key
         val notificationManager = getSystemService(NotificationManager::class.java)
-        notificationJob = serviceScope.launch {
-            while (isActive && _serviceRunning.value && _screenInteractive.value) {
-                val snapshot = networkManager.state.value
-                val down = TelemetryFormat.formatSpeed(snapshot.combinedDownloadBps)
-                val up = TelemetryFormat.formatSpeed(snapshot.combinedUploadBps)
-                val key = "$down|$up|${snapshot.wifi.status}|${snapshot.cellular.status}|${snapshot.routingMode}|${snapshot.powerMode}"
-                if (key != lastNotificationKey) {
-                    lastNotificationKey = key
-                    runCatching {
-                        notificationManager?.notify(NOTIFICATION_ID, buildNotification(snapshot))
-                    }
-                }
-                delay(NOTIFICATION_UPDATE_INTERVAL_MS)
-            }
+        runCatching {
+            notificationManager?.notify(NOTIFICATION_ID, buildNotification(snapshot))
         }
     }
 

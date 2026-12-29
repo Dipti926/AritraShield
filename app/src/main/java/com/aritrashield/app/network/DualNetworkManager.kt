@@ -59,7 +59,7 @@ class DualNetworkManager(
         private const val WIFI_LAG_SPILLOVER_RTT_MS = 150
         private const val SPILLOVER_STREAM_THRESHOLD = 4
         private const val WIFI_SATURATION_BPS = 512L * 1024L // 512 KB/s
-        private const val SPILLOVER_COOLDOWN_MS = 18_000L // 18s cool-down before returning 100% to Wi-Fi
+        private const val SPILLOVER_COOLDOWN_MS = 20_000L // 20s cool-down before returning 100% to Wi-Fi
     }
 
     private val appContext = context.applicationContext
@@ -147,11 +147,24 @@ class DualNetworkManager(
         resetCounters()
 
         requestTransportNetwork(NetworkCapabilities.TRANSPORT_WIFI)
-        if (screenInteractive || keepCellularStandbyScreenOff) {
+        val systemWifiHealthy = runCatching {
+            val active = connectivityManager.activeNetwork
+            val caps = active?.let { connectivityManager.getNetworkCapabilities(it) }
+            caps != null &&
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(false)
+
+        val needCellularNow = boostProfile == BoostProfile.MAX_SPEED ||
+            keepCellularStandbyScreenOff ||
+            !systemWifiHealthy
+
+        if (needCellularNow) {
             requestTransportNetwork(NetworkCapabilities.TRANSPORT_CELLULAR)
             startCellularTimeoutWatchdog()
         } else {
             ecoIdleActive = true
+            Log.i(TAG, "Strict lazy mode: Cellular NOT requested at startup (Wi-Fi healthy)")
         }
         updateTelemetryLoopState()
         publishState()

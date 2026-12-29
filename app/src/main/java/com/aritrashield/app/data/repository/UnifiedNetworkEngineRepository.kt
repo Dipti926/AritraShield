@@ -89,6 +89,10 @@ class UnifiedNetworkEngineRepository(
                 if (AritraShieldVpnService.engineState.value != EngineState.RUNNING) {
                     AritraShieldVpnService.engineState.first { it == EngineState.RUNNING }
                 }
+                if (AritraShieldVpnService.activeTunMode.value != com.aritrashield.app.data.model.TunMode.FULL_TUNNEL) {
+                    AritraShieldVpnService.activeTunMode.first { it == com.aritrashield.app.data.model.TunMode.FULL_TUNNEL }
+                    continue
+                }
                 if (!AritraShieldVpnService.screenInteractive.value) {
                     AritraShieldVpnService.screenInteractive.first { it }
                     continue

@@ -39,7 +39,7 @@ class TunPacketForwarder(
     private val tunFd: ParcelFileDescriptor,
     private val networkManager: DualNetworkManager,
     private val appPolicyResolver: (uid: Int) -> AppRoutingPolicy,
-    private val mtu: Int = 1420,
+    private val mtu: Int = 8500,
     private val blockQuic: Boolean = false
 ) {
     companion object {

@@ -48,10 +48,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +73,8 @@ import com.aritrashield.app.data.model.DualLaneMode
 import com.aritrashield.app.data.model.DualLaneStats
 import com.aritrashield.app.data.model.FirewallAppInfo
 import com.aritrashield.app.data.model.NetworkInterfaceStats
+import com.aritrashield.app.data.model.PowerProfile
+import com.aritrashield.app.data.model.TunMode
 import com.aritrashield.app.data.model.formatBitsRateFromBps
 import com.aritrashield.app.data.model.formatBytesPerSec
 import com.aritrashield.app.ui.components.ExpressiveSectionHeader
@@ -82,6 +88,9 @@ fun SpeedBoosterScreen(
     onToggleDualLane: (Boolean) -> Unit,
     onSelectMode: (DualLaneMode) -> Unit,
     onRunSpeedTest: () -> Unit,
+    onSelectPowerProfile: (PowerProfile) -> Unit = {},
+    onToggleBoostNow: (Boolean) -> Unit = {},
+    onUiVisibilityChanged: (Boolean) -> Unit = {},
     blockQuic: Boolean = false,
     onToggleBlockQuic: (Boolean) -> Unit = {},
     bypassedPackages: Set<String> = emptySet(),
@@ -94,6 +103,24 @@ fun SpeedBoosterScreen(
     modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Cancel background UI stat sampling completely whenever Booster is not visible.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> onUiVisibilityChanged(true)
+                Lifecycle.Event.ON_STOP -> onUiVisibilityChanged(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onUiVisibilityChanged(false)
+        }
+    }
+
     var showBypassDialog by remember { mutableStateOf(false) }
     var bypassQuery by remember { mutableStateOf("") }
     val heroBg by animateColorAsState(
@@ -191,6 +218,87 @@ fun SpeedBoosterScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = heroFg.copy(alpha = 0.85f)
                     )
+                }
+            }
+        }
+
+        // Power Mode Selector (Ultra-Eco / Smart Spillover / Max Speed) + Boost Now
+        item {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Power Mode",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = if (stats.tunMode == TunMode.DNS_ONLY) {
+                                Color(0xFF1B8A5A).copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            }
+                        ) {
+                            Text(
+                                text = stats.tunMode.shortLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (stats.tunMode == TunMode.DNS_ONLY) {
+                                    Color(0xFF1B8A5A)
+                                } else {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        val profiles = PowerProfile.entries
+                        profiles.forEachIndexed { index, profile ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = profiles.size),
+                                onClick = { onSelectPowerProfile(profile) },
+                                selected = stats.powerProfile == profile,
+                                label = {
+                                    Text(
+                                        text = when (profile) {
+                                            PowerProfile.ULTRA_ECO -> "Ultra-Eco"
+                                            PowerProfile.SMART_SPILLOVER -> "Spillover"
+                                            PowerProfile.MAX_SPEED -> "Max"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stats.powerProfile.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (stats.powerProfile == PowerProfile.ULTRA_ECO) {
+                        Button(
+                            onClick = { onToggleBoostNow(!stats.boostNowActive) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (stats.boostNowActive) "Stop Boost (Return to DNS-Only)" else "Boost Now (Full-Tunnel MTU 8500)")
+                        }
+                    }
                 }
             }
         }
@@ -521,6 +629,42 @@ fun SpeedBoosterScreen(
                         BoostMiniMetric("DNS Cache", "${stats.dnsCacheHits}", Modifier.weight(1f))
                         BoostMiniMetric("Failovers", "${stats.dnsFailovers}", Modifier.weight(1f))
                         BoostMiniMetric("Timeouts", "${stats.dnsTimeouts}", Modifier.weight(1f))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Real CPU vs OS Radio",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%.1f s CPU", stats.appCpuSeconds),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = "Actual AritraShield CPU time (Process.getElapsedCpuTime). Android attributes all VPN-routed app radio usage to the VPN app — in DNS-Only mode, proxy CPU stays near 0%.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Cellular radio callback: ${if (stats.cellularRadioRequested) "Requested" else "Released (Sleeping)"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (stats.cellularRadioRequested) MaterialTheme.colorScheme.tertiary else Color(0xFF1B8A5A)
+                            )
+                        }
                     }
                     if (!lastCrashTrace.isNullOrBlank()) {
                         Surface(
