@@ -37,6 +37,22 @@ class ShizukuFirewallManager(
         private const val TAG = "ShizukuFirewallManager"
         private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         const val REQUEST_CODE_SHIZUKU = 1001
+
+        private val DNS_HOSTNAME_REGEX = Regex(
+            "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+        )
+        private val PACKAGE_NAME_REGEX = Regex(
+            "^[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)+$"
+        )
+        private val ALLOWED_FIREWALL_MODES = setOf("ALLOW", "SOFT_ALLOW", "BLOCK")
+
+        internal fun isValidPrivateDnsHostname(hostname: String): Boolean =
+            DNS_HOSTNAME_REGEX.matches(hostname)
+
+        internal fun isValidPackageName(packageName: String): Boolean =
+            PACKAGE_NAME_REGEX.matches(packageName)
+
+        internal fun isValidUid(uid: Int): Boolean = uid >= 0
     }
 
     private val _status = MutableStateFlow(ShizukuStatus.NOT_RUNNING)
@@ -183,8 +199,8 @@ class ShizukuFirewallManager(
         }
         val cleanHost = hostname.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/")
         val cmd = if (enabled) {
-            if (cleanHost.isBlank() || !cleanHost.contains('.')) {
-                return@withContext false to "Enter a valid Private DNS hostname"
+            if (!isValidPrivateDnsHostname(cleanHost)) {
+                return@withContext false to "Enter a valid Private DNS hostname (letters, digits, dots, and hyphens only)"
             }
             "settings put global private_dns_mode hostname && settings put global private_dns_specifier $cleanHost"
         } else {
@@ -358,6 +374,14 @@ class ShizukuFirewallManager(
         packageName: String,
         mode: com.aritrashield.app.data.model.AppFirewallMode
     ): Boolean {
+        if (!isValidPackageName(packageName) || !isValidUid(uid)) {
+            Log.w(TAG, "Rejected invalid firewall target: package='$packageName', uid=$uid")
+            _diagnostics.value = _diagnostics.value.copy(
+                lastCommand = "Rejected invalid target",
+                lastResult = "Invalid package name or UID"
+            )
+            return false
+        }
         if (_status.value != ShizukuStatus.READY) {
             _diagnostics.value = _diagnostics.value.copy(
                 lastCommand = "Saved locally ($packageName -> ${mode.label})",
@@ -433,6 +457,14 @@ class ShizukuFirewallManager(
         mobileAllowed: Boolean,
         backgroundBlocked: Boolean
     ): Boolean {
+        if (!isValidPackageName(packageName) || !isValidUid(uid)) {
+            Log.w(TAG, "Rejected invalid UID policy target: package='$packageName', uid=$uid")
+            _diagnostics.value = _diagnostics.value.copy(
+                lastCommand = "Rejected invalid target",
+                lastResult = "Invalid package name or UID"
+            )
+            return false
+        }
         if (_status.value != ShizukuStatus.READY) {
             _diagnostics.value = _diagnostics.value.copy(
                 lastCommand = "Saved locally ($packageName)",
@@ -525,22 +557,27 @@ class ShizukuFirewallManager(
         val imported = mutableListOf<AppRuleEntity>()
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
+            val pkg = obj.getString("packageName").trim()
+            val uid = obj.optInt("uid", 0)
+            if (!isValidPackageName(pkg) || !isValidUid(uid)) {
+                Log.w(TAG, "Skipped invalid rule in JSON import: package='$pkg', uid=$uid")
+                continue
+            }
             val wifi = obj.optBoolean("wifiAllowed", true)
             val mobile = obj.optBoolean("mobileAllowed", true)
             val bg = obj.optBoolean("backgroundBlocked", false)
-            val mode = obj.optString(
-                "firewallMode",
-                when {
-                    !wifi && !mobile -> "BLOCK"
-                    bg -> "SOFT_ALLOW"
-                    else -> "ALLOW"
-                }
-            )
+            val fallbackMode = when {
+                !wifi && !mobile -> "BLOCK"
+                bg -> "SOFT_ALLOW"
+                else -> "ALLOW"
+            }
+            val rawMode = obj.optString("firewallMode", fallbackMode).trim().uppercase()
+            val mode = if (rawMode in ALLOWED_FIREWALL_MODES) rawMode else fallbackMode
             imported.add(
                 AppRuleEntity(
-                    packageName = obj.getString("packageName"),
-                    uid = obj.optInt("uid", 0),
-                    appName = obj.optString("appName", obj.getString("packageName")),
+                    packageName = pkg,
+                    uid = uid,
+                    appName = obj.optString("appName", pkg).take(128),
                     isSystemApp = obj.optBoolean("isSystemApp", false),
                     wifiAllowed = wifi,
                     mobileAllowed = mobile,

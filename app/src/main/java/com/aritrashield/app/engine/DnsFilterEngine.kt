@@ -454,17 +454,25 @@ class DnsFilterEngine(
     }
 
     private fun downloadAndParseList(urlStr: String): Set<String> {
+        val parsedUrl = URL(urlStr.trim())
+        if (!parsedUrl.protocol.equals("https", ignoreCase = true)) {
+            throw SecurityException("Only HTTPS blocklist URLs are allowed: ${parsedUrl.protocol}")
+        }
         val result = HashSet<String>(16_384)
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
             connectTimeout = 8_000
             readTimeout = 15_000
             requestMethod = "GET"
+            instanceFollowRedirects = true
             setRequestProperty("User-Agent", "AritraShield/2.1")
         }
 
         try {
             if (conn.responseCode !in 200..299) {
                 throw IllegalStateException("HTTP ${conn.responseCode}")
+            }
+            if (!conn.url.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Refusing non-HTTPS redirect target: ${conn.url.protocol}")
             }
             BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
                 var line: String? = reader.readLine()
