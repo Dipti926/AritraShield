@@ -10,6 +10,10 @@ import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicLong
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * Diagnostic speed test runner comparing single-interface throughput (Wi-Fi alone,
@@ -22,7 +26,7 @@ class DualSpeedTestRunner(
 ) {
     companion object {
         private const val TEST_HOST = "speed.cloudflare.com"
-        private const val TEST_PORT = 80
+        private const val TEST_PORT = 443
         private const val CHUNK_BYTES = 2_000_000
         private const val CONNECT_TIMEOUT_MS = 4_000
         private const val READ_TIMEOUT_MS = 6_000
@@ -105,20 +109,29 @@ class DualSpeedTestRunner(
     }
 
     private fun downloadChunkOverNetwork(network: Network, totalBytes: AtomicLong) {
-        val socket = Socket()
+        val rawSocket = Socket()
+        var sslSocket: SSLSocket? = null
         try {
-            network.bindSocket(socket)
-            socket.tcpNoDelay = true
-            socket.connect(InetSocketAddress(TEST_HOST, TEST_PORT), CONNECT_TIMEOUT_MS)
-            socket.soTimeout = READ_TIMEOUT_MS
+            network.bindSocket(rawSocket)
+            rawSocket.tcpNoDelay = true
+            rawSocket.connect(InetSocketAddress(TEST_HOST, TEST_PORT), CONNECT_TIMEOUT_MS)
+            rawSocket.soTimeout = READ_TIMEOUT_MS
+
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            val wrapped = factory.createSocket(rawSocket, TEST_HOST, TEST_PORT, true) as SSLSocket
+            sslSocket = wrapped
+            wrapped.startHandshake()
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(TEST_HOST, wrapped.session)) {
+                throw SSLHandshakeException("TLS hostname verification failed for $TEST_HOST")
+            }
 
             val req = "GET /__down?bytes=$CHUNK_BYTES HTTP/1.1\r\n" +
                 "Host: $TEST_HOST\r\n" +
                 "Connection: close\r\n\r\n"
-            socket.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
-            socket.getOutputStream().flush()
+            wrapped.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
+            wrapped.getOutputStream().flush()
 
-            val input: InputStream = socket.getInputStream()
+            val input: InputStream = wrapped.getInputStream()
             val buf = ByteArray(16 * 1024)
             while (true) {
                 val read = input.read(buf)
@@ -128,7 +141,8 @@ class DualSpeedTestRunner(
         } catch (_: Exception) {
             // Individual stream failure should not abort remaining concurrent streams.
         } finally {
-            runCatching { socket.close() }
+            runCatching { sslSocket?.close() }
+            runCatching { rawSocket.close() }
         }
     }
 }
