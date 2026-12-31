@@ -21,6 +21,7 @@ type Nic struct {
 	IP     net.IP
 	IP6    net.IP
 	Weight float64
+	Phone  bool // true for cellular / mobile data links: enables longer keep-alives, standby offload, and quiet probes
 }
 
 var handles sync.Map // int -> uint64 (android.net.Network#getNetworkHandle)

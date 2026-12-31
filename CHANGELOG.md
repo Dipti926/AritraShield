@@ -2,6 +2,26 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v4.1.0] — 2026-12-31
+
+### Improved (Direct Port of Upstream `net-merge` Battery-Gentle Mobile Engine)
+- **Ported `net-merge`'s `phone.go` Cellular Protection Layer (`golib/internal/engine/phone.go`, `golib/internal/nics/nics.go`, `DualLaneNetworkManager.kt`):**
+  - Added `Phone bool` link tagging (`"phone": true` sent from Android for `TRANSPORT_CELLULAR`) so the Go scheduler explicitly protects Mobile Data radios while keeping Wi-Fi and failover unchanged.
+  - **2-Minute Cellular TCP Keep-Alives (`balancer.go`):** Replaced hardcoded `30 s` TCP keep-alives with per-link `keepAlive(sl)` (`2 min` on Cellular/Mobile Data so the 5G/LTE modem can stay in `RRC_IDLE` sleep; `30 s` on Wi-Fi).
+  - **Zero-Speed-Cost `standby()` Offload (`sched.go`):** Keeps single/lightweight flows (chat messages, mail checks, DNS, background sync) off Cellular whenever Wi-Fi is at least as fast and below **`3` busy flows** and **`125 KB/s` (1 Mbit/s)**. When Cellular is faster (e.g., 5G beside slow Wi-Fi), unmeasured, or Wi-Fi is busy, Cellular receives its full normal share immediately.
+  - **Quiet Passive-Proof Probing & Exponential `Suspect` Backoff (`probe.go`, `phone.go`):** Healthy Cellular links are probed at most every **`2 min`** (silent Wi-Fi every **`60 s`**) and **skipped completely** while real inbound bytes are arriving (`heard[f]`). Timeouts trigger `Suspect()` with exponential **`suspectWait` backoff** (`30 s → 60 s → 120 s`), preventing a dead remote server from repeatedly waking the 5G/LTE radio.
+  - **Opt-In Thermal/Battery Cooling (`SetPhoneCooling`, `SetCoolRate`):** Ported upstream `net-merge`'s cooling cap (off by default so full speed is preserved).
+  - **Dual-Family Busy-Link False-Down Guard (`sched.go`):** Added `recheck[f]` and stale-probe guard so a saturated link never flaps `stateDown` mid-download.
+- **Eliminated Hidden Background Go Overhead & Fixed Smart Spillover (`AritraShieldVpnService.kt`, `DualLaneNetworkManager.kt`, `golib/netmerge/netmerge.go`, `golib/internal/tun/tun.go`):**
+  - **Zero Go Goroutines in Mode A (`DNS_ONLY`):** Removed the eager `netmerge.Netmerge.startMonitor()` call from `AritraShieldVpnService.startVpnEngine()` — Go's probe/tick goroutines now run **only** when Mode B (`FULL_TUNNEL`) is active.
+  - **Adaptive Idle `tick()` Interval (`netmerge.go`):** Added `sched.HasActiveTraffic()` so the Go sampling timer stretches from **`1 s` → `5 s`** when screen-on idle and **`15 s`** when screen-off idle.
+  - **30-Second UDP Session Timeout (`golib/internal/tun/tun.go`):** Matched upstream `net-merge` (`60 s → 30 s`), reclaiming idle UDP sockets, 2 goroutines, and two 64 KB relay buffers twice as fast.
+  - **Fixed Smart Spillover Mode (`DualLaneNetworkManager.kt`):** Changed `SMART_SPILLOVER` from `setPrimaryOnly("Wi-Fi")` to `setPrimaryOnly("")` so `net-merge`'s `standby()` keeps light traffic on Wi-Fi and actually spills over to Cellular under load. Also detects Wi-Fi RSSI `< -75 dBm` threshold crossings and schedules lazy Cellular release upon Wi-Fi validation.
+- **Tests Added (`golib/internal/engine/phone_test.go`):** Verified `standby()`, `2m` keep-alive, `heard[f]` probe skipping, `Suspect` exponential backoff, opt-in cooling, `Update` `Phone` tracking, and `HasActiveTraffic()`.
+
+### Kept & Verified
+- All existing features — Hybrid Dual-Mode TUN (`DNS_ONLY` + `FULL_TUNNEL` `MTU = 8500`), Shizuku Firewall, Force TCP/HTTP2 (Block QUIC), DNS AdBlock, Per-App Bypass, 464XLAT/IPv6 compatibility, and Material 3 Expressive UI — remain intact.
+
 ## [v4.0.0] — 2026-12-29
 
 ### Added & Re-Architected (Hybrid Dual-Mode TUN & Ultra-Eco <1–2% Drain Architecture)

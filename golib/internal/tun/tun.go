@@ -28,8 +28,9 @@ import (
 	"netmerge-android/internal/nics"
 )
 
-// udpSessionTimeout keeps QUIC/YouTube UDP flows alive for 60s without dropping mid-stream.
-const udpSessionTimeout = 60 * time.Second
+// udpSessionTimeout ends idle UDP sessions sooner than tun2socks' 60s (matches upstream net-merge),
+// freeing each idle session's socket, 2 goroutines, and two 64 KB relay buffers.
+const udpSessionTimeout = 30 * time.Second
 
 var blockQUIC atomic.Bool
 

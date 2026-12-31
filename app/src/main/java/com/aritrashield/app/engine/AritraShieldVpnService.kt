@@ -264,7 +264,8 @@ class AritraShieldVpnService : VpnService() {
             netmerge.Netmerge.setSocketProtector(socketProtector)
             netmerge.Netmerge.setOwnerResolver(ownerResolver)
             netmerge.Netmerge.setPowerSaveMode(!_screenInteractive.value)
-            netmerge.Netmerge.startMonitor()
+            // Note: do NOT call startMonitor() here — Mode A (DNS_ONLY) needs zero Go probe/tick
+            // goroutines. Mode B (FULL_TUNNEL) automatically starts the monitor inside Netmerge.start().
         } catch (t: Throwable) {
             AppCrashLogger.recordException(TAG, "Failed to initialize native Go engine", t)
             failStart("Failed to initialize native engine: ${t.message ?: t::class.java.simpleName}")

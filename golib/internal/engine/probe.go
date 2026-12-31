@@ -15,10 +15,10 @@ var probeTargets = [2][]string{
 
 const (
 	probeTimeout           = 1500 * time.Millisecond
-	probeEveryDown         = 60 * time.Second
+	probeEveryUp           = 15 * time.Second  // heard[f] freshness window and baseline for Suspect backoff
+	probeEveryUpWifi       = 60 * time.Second  // gentle idle Wi-Fi check (OS ConnectivityManager tracks drops)
+	probeEveryDown         = 30 * time.Second  // battery-gentle recovery interval when a link is down
 	probeEveryDownPowerSav = 120 * time.Second // 2 minutes minimum for cellular/power-save recovery
-	probeEverySuspect      = 60 * time.Second
-	probeEverySuspectPS    = 120 * time.Second
 )
 
 func probe(sl *Slot, f Family) (bool, int64) {
@@ -50,8 +50,10 @@ type probeJob struct {
 	f  Family
 }
 
-// RunProbes uses zero-waste passive-first health monitoring: healthy links are NOT actively probed
-// while traffic flows. The background ticker is stretched to 30s (and wakes instantly on probeWake).
+// RunProbes uses net-merge's zero-waste passive-first health monitoring: cellular/phone links that
+// are up are probed rarely (probeEveryPhone = 2m) and skipped entirely while data is arriving
+// (heard[f]). Healthy Wi-Fi is checked only when silent. A timed-out flow wakes RunProbes via
+// probeWake and is rate-limited by Suspect()'s exponential backoff.
 func (s *Scheduler) RunProbes(stop <-chan struct{}) {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
@@ -98,25 +100,33 @@ func (s *Scheduler) probeDue() []probeJob {
 				every = 0
 			case stateDown:
 				every = probeEveryDown
-				if ps {
+				if ps || sl.phone.Load() {
 					every = probeEveryDownPowerSav
 				}
 			case stateUp:
-				needsRecheck := sl.failStrikes[f] >= 2 ||
-					(!sl.timedOut[f].IsZero() && sl.timedOut[f].After(sl.lastSuccess[f]))
-				if !needsRecheck {
-					continue
-				}
-				every = probeEverySuspect
-				if ps {
-					every = probeEverySuspectPS
+				// Upstream net-merge rule: skip probing a healthy link while traffic is arriving;
+				// a timed-out flow (suspect) or deferred busy-failure (recheck) runs immediately
+				// (already rate-limited by Suspect()'s exponential suspectWait backoff).
+				if sl.suspect[f] || sl.recheck[f] {
+					every = 0
+				} else if sl.phone.Load() || ps {
+					every = probeEveryPhone
+				} else {
+					every = probeEveryUpWifi
 				}
 			}
-			if every == 0 || now.Sub(sl.lastProbe[f]) >= every {
-				sl.lastProbe[f] = now
-				sl.probing[f].Store(true)
-				due = append(due, probeJob{sl, f})
+			if every > 0 && now.Sub(sl.lastProbe[f]) < every {
+				continue
 			}
+			// Data arriving right now proves the link works without waking the radio.
+			// Keep the probe due so it runs shortly after traffic stops if needed.
+			if every > 0 && !sl.suspect[f] && !sl.recheck[f] && now.Sub(sl.heard[f]) < probeEveryUp {
+				continue
+			}
+			sl.probedSuspect[f] = sl.suspect[f] && !sl.recheck[f]
+			sl.lastProbe[f], sl.suspect[f], sl.recheck[f] = now, false, false
+			sl.probing[f].Store(true)
+			due = append(due, probeJob{sl, f})
 		}
 	}
 	return due

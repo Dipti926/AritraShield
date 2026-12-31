@@ -168,7 +168,7 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, group str
 			LocalAddr: &net.TCPAddr{IP: sl.ip(f)},            // binding the source IP pins the flow to this NIC
 			Control:   nics.ForceEgress(sl.Index, f == Fam6), // and this calls protect(fd) + android_setsocknetwork
 			Timeout:   b.ConnectTimeout,
-			KeepAlive: 30 * time.Second,
+			KeepAlive: b.S.keepAlive(sl), // 2 min on cellular/phone so modem can sleep; 30 s on Wi-Fi
 		}
 		dialStart := time.Now()
 		conn, err := d.DialContext(ctx, network, net.JoinHostPort(host, strconv.Itoa(port)))

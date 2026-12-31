@@ -70,6 +70,16 @@ type Slot struct {
 	lastFail        [2]time.Time      // AritraShield: timestamp of last strike for decay
 	lastSuccess     [2]time.Time      // AritraShield: timestamp of last successful real-traffic connect/probe
 
+	// Upstream net-merge cellular/phone power-saving state (see phone.go).
+	phone         atomic.Bool      // true for cellular/mobile data links
+	heard         [2]time.Time     // last tick real bytes arrived in this family (skips probing)
+	suspect       [2]bool          // timeout asked for an earlier probe
+	probedSuspect [2]bool          // current in-flight probe was triggered by Suspect
+	suspectWait   [2]time.Duration // exponential backoff before next Suspect-triggered probe
+	recheck       [2]bool          // failed probe deferred while link was busy
+	heat          time.Duration    // thermal/battery burst accumulator for opt-in cooling
+	cooling       bool             // true while cellular link is held at coolMbps
+
 	// The adapter's total traffic from the OS's counters (all apps, not only net-merge's flows).
 	linkIn, linkOut         uint64
 	linkRateIn, linkRateOut float64
@@ -160,6 +170,8 @@ type SlotStats struct {
 	Peak, Peak6       float64
 	LimitMbps         float64 // cap in Mbit/s, 0 = unlimited
 	RttMs             int64   // AritraShield: latest measured TCP handshake RTT (ms)
+	Phone             bool    // upstream net-merge: true for cellular / mobile data links
+	CoolMbps          float64 // upstream net-merge: active cooling cap when lower than LimitMbps, 0 = none
 }
 
 // Scheduler uses weighted least-busy-flows per address family. Automatic mode
@@ -170,6 +182,9 @@ type Scheduler struct {
 	slots  []*Slot
 	auto   bool
 	limits map[string]float64 // adapter name -> Mbit/s, 0 or absent = unlimited
+	// Upstream net-merge opt-in cellular cooling (off by default).
+	coolOn   atomic.Bool
+	coolMbps float64
 	// Android: while traffic is mostly upload, auto weights follow each network's upload speed.
 	uploading bool
 	// AritraShield: when non-empty (Failover mode), prefer this adapter if it is healthy.
@@ -221,6 +236,7 @@ func NewScheduler(nics []nics.Nic) *Scheduler {
 	s := &Scheduler{
 		now:       time.Now,
 		probeWake: make(chan struct{}, 1),
+		coolMbps:  DefaultCoolMbps,
 	}
 	s.Update(nics)
 	return s
@@ -248,7 +264,7 @@ func (s *Scheduler) SetLimit(name string, mbitPerSec float64) {
 	}
 	for _, sl := range s.slots {
 		if sl.key == name {
-			sl.setLimit(mbitPerSec)
+			s.applyLimit(sl)
 		}
 	}
 }
@@ -264,7 +280,7 @@ func (s *Scheduler) SetLimits(limits map[string]float64) {
 		}
 	}
 	for _, sl := range s.slots {
-		sl.setLimit(s.limits[sl.key])
+		s.applyLimit(sl)
 	}
 }
 
@@ -310,12 +326,14 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 		}
 		if found == nil {
 			sl := &Slot{Name: n.Name, Index: n.Index, key: n.Name, weight: [2]float64{n.Weight, n.Weight}, base: n.Weight, present: true}
+			sl.phone.Store(n.Phone)
 			sl.addr.Store(na)
-			sl.setLimit(s.limits[n.Name])
+			s.applyLimit(sl)
 			s.slots = append(s.slots, sl)
 			continue
 		}
 		found.present = true
+		found.phone.Store(n.Phone)
 		found.base = n.Weight
 		if !s.auto {
 			found.weight = [2]float64{n.Weight, n.Weight}
@@ -329,6 +347,10 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 			if changed {
 				found.state[f] = stateUnknown
 				found.lastProbe[f], found.downUntil[f] = time.Time{}, time.Time{}
+				found.heard[f] = time.Time{}
+				found.suspect[f], found.probedSuspect[f], found.recheck[f] = false, false, false
+				found.suspectWait[f] = 0
+				found.failStrikes[f] = 0
 				found.peak[f] = 0
 				if s.auto {
 					found.weight[f] = 1
@@ -435,6 +457,9 @@ func (s *Scheduler) Tick(dt time.Duration) {
 		}
 		for _, sl := range s.slots {
 			in, out := sl.bytesIn[f].Load(), sl.bytesOut[f].Load()
+			if in > sl.lastIn[f] {
+				sl.heard[f] = s.now()
+			}
 			sl.rateIn[f] = float64(in-sl.lastIn[f]) / sec
 			sl.rateOut[f] = float64(out-sl.lastOut[f]) / sec
 			sl.lastIn[f], sl.lastOut[f] = in, out
@@ -565,6 +590,22 @@ func (s *Scheduler) Tick(dt time.Duration) {
 			sl.weight[f] = math.Max(effFloor, w)
 		}
 	}
+	for _, sl := range s.slots {
+		s.cool(sl, dt)
+	}
+}
+
+// HasActiveTraffic reports whether any slot currently has open flows or moved bytes on the last tick.
+// Used by netmerge.tick() to stretch background sampling from 1 s to 5-15 s while completely idle.
+func (s *Scheduler) HasActiveTraffic() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sl := range s.slots {
+		if sl.active.Load() > 0 || sl.rate() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // capPeak keeps a capped network's estimate at its cap. It can't carry more, yet its estimate would
@@ -658,6 +699,7 @@ func (s *Scheduler) AcquireDest(f Family, skip map[string]struct{}, dest string)
 		}
 		pool = []*Slot{preferred}
 	}
+	pool = s.standby(pool, f)
 	// Random start so ties don't resonate with the arrival pattern (a rotating counter can
 	// lock onto e.g. "every third flow is a short DNS-like one" and starve an adapter).
 	var maxW float64
@@ -798,12 +840,19 @@ func (s *Scheduler) SetState(sl *Slot, f Family, up bool) {
 
 func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 	s.mu.Lock()
+	// probeDue stamps lastProbe before starting a probe and won't start another while
+	// it's in flight. A reset in between means the address or config changed.
+	if sl.probing[f].Load() && sl.lastProbe[f].IsZero() {
+		s.mu.Unlock()
+		return
+	}
 	was := sl.state[f]
 	switch {
 	case up:
 		sl.state[f] = stateUp
 		sl.downUntil[f] = time.Time{}
 		sl.lastSuccess[f] = s.now()
+		sl.suspectResult(f, true)
 		if sl.failStrikes[f] > 0 {
 			sl.failStrikes[f]--
 		}
@@ -816,10 +865,13 @@ func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 			}
 		}
 	case sl.busyCarrying() && (sl.carrying(f) || s.now().Sub(sl.timedOut[f]) >= timedOutMemory):
-		// set aside: the next regular probe decides
+		// set aside while busy; re-probe soon without flapping stateDown
+		sl.recheck[f] = true
+		sl.probedSuspect[f] = false
 	default:
 		sl.state[f] = stateDown
 		sl.rttMs[f] = 0
+		sl.suspectResult(f, false)
 	}
 	nowState := sl.state[f]
 	name := sl.Name
@@ -837,12 +889,16 @@ func (s *Scheduler) SetStateWithRtt(sl *Slot, f Family, up bool, rttMs int64) {
 // eliminating the need for periodic background probe pings on healthy links.
 func (s *Scheduler) RecordSuccessRtt(sl *Slot, f Family, rttMs int64) {
 	s.mu.Lock()
+	now := s.now()
 	was := sl.state[f]
 	if was == stateDown {
 		sl.state[f] = stateUp
 	}
 	sl.downUntil[f] = time.Time{}
-	sl.lastSuccess[f] = s.now()
+	sl.lastSuccess[f] = now
+	sl.heard[f] = now
+	sl.suspect[f] = false
+	sl.suspectWait[f] = 0
 	if sl.failStrikes[f] > 0 {
 		sl.failStrikes[f]--
 	}
@@ -897,20 +953,9 @@ func (s *Scheduler) AcquireBestLatency(f Family, skipKey string) *Slot {
 	return best
 }
 
-// timedOutMemory is how long a timed-out connection counts against its family's next probe.
-const timedOutMemory = 12 * time.Second
-
-// Suspect records that a connection in this family timed out (see SetState).
-func (s *Scheduler) Suspect(sl *Slot, f Family) {
-	s.mu.Lock()
-	sl.timedOut[f] = s.now()
-	sl.lastFail[f] = s.now()
-	if sl.failStrikes[f] < 6 {
-		sl.failStrikes[f]++
-	}
-	s.mu.Unlock()
-	s.wakeProbe()
-}
+// timedOutMemory is how long a timed-out connection counts against its family's next probe:
+// matches upstream net-merge (2 * probeEveryUp = 30s).
+const timedOutMemory = 2 * probeEveryUp
 
 // busyCarrying reports whether net-merge is moving real data over the network: receiving it, or
 // sending it while the acknowledgements come back (about 1% or more, from the OS's counters).
@@ -958,8 +1003,12 @@ func (s *Scheduler) Snapshot() []SlotStats {
 			RateIn:   sl.rateIn[Fam4] + sl.rateIn[Fam6], RateOut: sl.rateOut[Fam4] + sl.rateOut[Fam6],
 			LinkIn: sl.linkRateIn, LinkOut: sl.linkRateOut,
 			Peak: sl.peak[Fam4], Peak6: sl.peak[Fam6],
-			LimitMbps: sl.limitMbps(),
+			LimitMbps: s.limits[sl.key],
 			RttMs:     rtt,
+			Phone:     sl.phone.Load(),
+		}
+		if sl.cooling && (st.LimitMbps <= 0 || s.coolMbps < st.LimitMbps) {
+			st.CoolMbps = s.coolMbps
 		}
 		if a.ip4 != nil {
 			st.IP, st.State = a.ip4.String(), sl.state[Fam4].String()

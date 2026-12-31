@@ -84,10 +84,13 @@ type network struct {
 	// The network's own addresses with their prefix ("192.168.42.17/24"); flows to those subnets
 	// (a camera on a Wi-Fi without internet) always go to this network.
 	Subnets []string `json:"subnets"`
+	// Phone is true for Cellular / Mobile Data links so the scheduler applies net-merge's
+	// zero-speed-cost modem protections (2 min keep-alive, standby offload, quiet probes).
+	Phone bool `json:"phone"`
 }
 
 // SetNetworks replaces the set of networks flows may use. It may be called at any time, before
-// or after Start. The argument is a JSON array of {name, handle, v4, v6, weight}.
+// or after Start. The argument is a JSON array of {name, handle, v4, v6, weight, phone}.
 func SetNetworks(js string) error {
 	var in []network
 	if err := json.Unmarshal([]byte(js), &in); err != nil {
@@ -123,7 +126,7 @@ func SetNetworks(js string) error {
 				w = max(minSeedWeight, n.DownKbps/maxDown)
 			}
 		}
-		nic := nics.Nic{Name: n.Name, Index: idx, Weight: w}
+		nic := nics.Nic{Name: n.Name, Index: idx, Weight: w, Phone: n.Phone}
 		// Unspecified source addresses: the Network binding chooses the real source.
 		if n.V4 {
 			nic.IP = net.IPv4zero
@@ -183,6 +186,16 @@ func SetPowerSaveMode(on bool) {
 			engine.RecordEvent("INFO", "PWR", "Screen on — dynamic dual-lane active")
 		}
 	}
+}
+
+// SetPhoneCooling toggles upstream net-merge's opt-in cellular thermal/battery cap (off by default).
+func SetPhoneCooling(on bool) {
+	sched.SetPhoneCooling(on)
+}
+
+// SetCoolRate sets the Mbit/s cap used when phone cooling engages after sustained heavy load.
+func SetCoolRate(mbitPerSec float64) {
+	sched.SetCoolRate(mbitPerSec)
 }
 
 // SetAdBlockEnabled toggles native in-tunnel UDP:53 DNS ad/tracker blocking.
@@ -270,6 +283,12 @@ func Pause() {
 func tick(stop <-chan struct{}) {
 	interval := func() time.Duration {
 		if sched.PowerSave() {
+			if sched.HasActiveTraffic() {
+				return 5 * time.Second
+			}
+			return 15 * time.Second
+		}
+		if !sched.HasActiveTraffic() {
 			return 5 * time.Second
 		}
 		return time.Second
@@ -333,6 +352,8 @@ type stat struct {
 	// The speed limit in Mbit/s, 0 = none.
 	LimitMbps float64 `json:"limitMbps"`
 	RttMs     int64   `json:"rttMs"`
+	Phone     bool    `json:"phone"`
+	CoolMbps  float64 `json:"coolMbps"`
 }
 
 // Stats returns a JSON array with one entry per network: probe state, flows and throughput.
@@ -345,6 +366,7 @@ func Stats() string {
 			Active: s.Active, Total: s.Total, Failed: s.Failed,
 			BytesIn: s.BytesIn, BytesOut: s.BytesOut, RateIn: s.RateIn, RateOut: s.RateOut,
 			Weight: s.Weight, Present: s.Present, LimitMbps: s.LimitMbps, RttMs: s.RttMs,
+			Phone: s.Phone, CoolMbps: s.CoolMbps,
 		})
 	}
 	b, _ := json.Marshal(out)

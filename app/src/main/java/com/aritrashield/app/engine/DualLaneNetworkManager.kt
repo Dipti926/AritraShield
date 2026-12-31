@@ -488,11 +488,23 @@ class DualLaneNetworkManager(context: Context) {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val changed = synchronized(lock) {
                     val old = capsMap.put(network, caps)
+                    val oldWeak = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && old != null) {
+                        val s = old.signalStrength
+                        s != NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED && s != Int.MIN_VALUE && s < WIFI_WEAK_RSSI_DBM
+                    } else false
+                    val newWeak = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val s = caps.signalStrength
+                        s != NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED && s != Int.MIN_VALUE && s < WIFI_WEAK_RSSI_DBM
+                    } else false
                     old == null ||
                         old.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+                        oldWeak != newWeak ||
                         kotlin.math.abs(caps.linkDownstreamBandwidthKbps - old.linkDownstreamBandwidthKbps) > old.linkDownstreamBandwidthKbps / 4
                 }
                 if (changed) {
+                    if (transport == NetworkCapabilities.TRANSPORT_WIFI && isWifiHealthyAndStrong()) {
+                        scheduleCellularRelease(CELLULAR_RELEASE_IDLE_MS, "Wi-Fi validated/strong")
+                    }
                     pushNetworksToEngine()
                     evaluateTunModeTransition()
                 }
@@ -611,9 +623,11 @@ class DualLaneNetworkManager(context: Context) {
             }
             when {
                 powerProfile == PowerProfile.SMART_SPILLOVER -> {
+                    // Upstream net-merge standby() keeps light flows on Wi-Fi (cellular sleeps)
+                    // and automatically spills over to cellular when Wi-Fi hits >= 3 busy flows or >= 1 Mbit/s.
+                    netmerge.Netmerge.setPrimaryOnly("")
                     netmerge.Netmerge.setAggressiveSpeed(false)
                     netmerge.Netmerge.setAutoWeights(true)
-                    netmerge.Netmerge.setPrimaryOnly(NAME_WIFI)
                 }
                 state.mode == DualLaneMode.SMART_BALANCE -> {
                     netmerge.Netmerge.setPrimaryOnly("")
@@ -650,6 +664,7 @@ class DualLaneNetworkManager(context: Context) {
                     .put("v6", item.hasV6)
                     .put("downKbps", item.downKbps.toDouble())
                     .put("subnets", JSONArray(item.subnets))
+                    .put("phone", item.transport == NetworkCapabilities.TRANSPORT_CELLULAR)
                 arr.put(obj)
             }
             runCatching {
