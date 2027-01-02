@@ -53,6 +53,8 @@ class AritraShieldApp : Application(), ImageLoaderFactory {
         )
         shizukuFirewallManager = ShizukuFirewallManager(this, database.appRuleDao())
         installedAppsRepository = InstalledAppsRepository(this, database.appRuleDao())
+        // Here and not in the Activity: the VPN service relies on Shizuku state too.
+        shizukuFirewallManager.registerListeners()
     }
 
     override fun newImageLoader(): ImageLoader {

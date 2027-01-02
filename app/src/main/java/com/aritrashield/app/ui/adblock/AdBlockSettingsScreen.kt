@@ -1,5 +1,7 @@
 package com.aritrashield.app.ui.adblock
 
+import com.aritrashield.app.ui.components.GlassCard
+import com.aritrashield.app.ui.components.GlassDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -34,9 +36,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +97,7 @@ fun AdBlockSettingsScreen(
     privateDnsHost: String = "dns.adguard-dns.com",
     onApplyPrivateDns: (Boolean, String) -> Unit = { _, _ -> },
     onSyncBlocklists: () -> Unit = {},
+    onImportHostsFile: (android.net.Uri) -> Unit = {},
     showSpeedInStatusBar: Boolean = true,
     showLiveNotification: Boolean = true,
     onToggleSpeedInStatusBar: (Boolean) -> Unit = {},
@@ -104,6 +105,9 @@ fun AdBlockSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val hostsPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) onImportHostsFile(uri) }
     var showAddDialog by remember { mutableStateOf(false) }
     var newListName by remember { mutableStateOf("") }
     var newListUrl by remember { mutableStateOf("") }
@@ -143,7 +147,7 @@ fun AdBlockSettingsScreen(
 
         // Master AdBlock Toggle Card
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (adBlockStats.enabled) {
@@ -212,7 +216,7 @@ fun AdBlockSettingsScreen(
 
         // System-Wide Private DNS via Shizuku Card
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -328,7 +332,7 @@ fun AdBlockSettingsScreen(
                 "00:00:00"
             }
 
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -474,7 +478,7 @@ fun AdBlockSettingsScreen(
 
         if (dnsLogs.isEmpty()) {
             item {
-                Card(
+                GlassCard(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth()
@@ -505,9 +509,13 @@ fun AdBlockSettingsScreen(
             ) {
                 ExpressiveSectionHeader(
                     title = "Blocklist Manager",
-                    subtitle = "StevenBlack, AdGuard DNS, EasyList & custom",
+                    subtitle = "Hosts files and filter lists",
                     modifier = Modifier.weight(1f)
                 )
+                // Many pickers give hosts files no text type, so any file is offered.
+                TextButton(onClick = { hostsPicker.launch(arrayOf("*/*")) }) {
+                    Text("Import file")
+                }
                 Button(
                     onClick = {
                         newListName = ""
@@ -540,7 +548,7 @@ fun AdBlockSettingsScreen(
         }
 
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -621,7 +629,7 @@ fun AdBlockSettingsScreen(
         }
 
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -679,7 +687,7 @@ fun AdBlockSettingsScreen(
 
         // Battery Optimization Shortcut
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -731,7 +739,7 @@ fun AdBlockSettingsScreen(
 
         // Shizuku Diagnostics
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -768,7 +776,7 @@ fun AdBlockSettingsScreen(
     }
 
     if (showAddDialog) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text("Add Custom Blocklist") },
             text = {
@@ -783,7 +791,7 @@ fun AdBlockSettingsScreen(
                     OutlinedTextField(
                         value = newListUrl,
                         onValueChange = { newListUrl = it },
-                        label = { Text("Hosts / Filter URL") },
+                        label = { Text("Hosts / filter list URL (https)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -795,7 +803,7 @@ fun AdBlockSettingsScreen(
                         onAddCustomBlocklist(newListName, newListUrl)
                         showAddDialog = false
                     },
-                    enabled = newListName.isNotBlank() && newListUrl.isNotBlank()
+                    enabled = newListName.isNotBlank() && newListUrl.trim().startsWith("https://", ignoreCase = true)
                 ) {
                     Text("Add List")
                 }
@@ -825,7 +833,7 @@ private fun DnsLogRow(
         MaterialTheme.colorScheme.onSecondaryContainer
     }
 
-    Card(
+    GlassCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()
@@ -881,7 +889,7 @@ private fun BlocklistCard(
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(
+    GlassCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()

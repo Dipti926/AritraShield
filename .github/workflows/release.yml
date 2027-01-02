@@ -76,7 +76,7 @@ jobs:
           ARITRASHIELD_KEYSTORE_PASSWORD: ${{ secrets.ARITRASHIELD_KEYSTORE_PASSWORD }}
           ARITRASHIELD_KEY_ALIAS: ${{ secrets.ARITRASHIELD_KEY_ALIAS }}
           ARITRASHIELD_KEY_PASSWORD: ${{ secrets.ARITRASHIELD_KEY_PASSWORD }}
-        run: ./gradlew assembleDebug assembleRelease --no-daemon
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
       - name: Verify APK Signing Certificates
         run: |
@@ -93,9 +93,10 @@ jobs:
       - name: Prepare versioned APK artifact
         id: apk
         run: |
-          VERSION="${GITHUB_REF_NAME:-v2.7.0}"
-          if [[ "$VERSION" != v* ]]; then
-            VERSION="v2.7.0"
+          VERSION="v$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "$VERSION" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $VERSION"
+            exit 1
           fi
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/AritraShield-${VERSION}-debug.apk"

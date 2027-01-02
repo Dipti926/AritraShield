@@ -44,8 +44,8 @@ android {
         applicationId = "com.aritrashield.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "4.1.0"
+        versionCode = 18
+        versionName = "5.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -144,6 +144,7 @@ dependencies {
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.coil.compose)
+    implementation(libs.haze)
 
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)

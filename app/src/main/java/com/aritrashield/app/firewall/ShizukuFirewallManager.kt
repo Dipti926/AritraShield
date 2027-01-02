@@ -2,12 +2,17 @@ package com.aritrashield.app.firewall
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import com.aritrashield.app.data.local.AppRuleDao
 import com.aritrashield.app.data.local.AppRuleEntity
+import com.aritrashield.app.data.model.AppFirewallMode
 import com.aritrashield.app.data.model.FirewallAppInfo
 import com.aritrashield.app.data.model.ShizukuStatus
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +50,13 @@ class ShizukuFirewallManager(
     private val _diagnostics = MutableStateFlow(ShizukuDiagnostics())
     val diagnostics: StateFlow<ShizukuDiagnostics> = _diagnostics.asStateFlow()
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _systemBlocks = MutableStateFlow(false)
+
+    /** True while blocked apps are really cut off by Android itself (Shizuku, Android 13+). */
+    val systemBlocks: StateFlow<Boolean> = _systemBlocks.asStateFlow()
+
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
@@ -67,6 +79,7 @@ class ShizukuFirewallManager(
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         _status.value = ShizukuStatus.NOT_RUNNING
+        _systemBlocks.value = false
         _diagnostics.value = _diagnostics.value.copy(
             status = ShizukuStatus.NOT_RUNNING,
             lastResult = "Shizuku binder disconnected"
@@ -138,6 +151,7 @@ class ShizukuFirewallManager(
         val version = runCatching { Shizuku.getVersion().toString() }.getOrDefault("—")
         val selinux = runCatching { Shizuku.getSELinuxContext() ?: "Unknown" }.getOrDefault("Unknown")
 
+        val wasReady = _status.value == ShizukuStatus.READY
         _status.value = ShizukuStatus.READY
         _diagnostics.value = _diagnostics.value.copy(
             status = ShizukuStatus.READY,
@@ -146,6 +160,7 @@ class ShizukuFirewallManager(
             seLinuxContext = selinux,
             lastResult = "Connected (UID $uid)"
         )
+        if (!wasReady) scope.launch { onShizukuReady() }
         return ShizukuStatus.READY
     }
 
@@ -182,6 +197,9 @@ class ShizukuFirewallManager(
             return@withContext false to "Start Shizuku to configure system Private DNS"
         }
         val cleanHost = hostname.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/")
+        if (enabled && !cleanHost.matches(Regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$"))) {
+            return@withContext false to "Enter a valid Private DNS hostname"
+        }
         val cmd = if (enabled) {
             if (cleanHost.isBlank() || !cleanHost.contains('.')) {
                 return@withContext false to "Enter a valid Private DNS hostname"
@@ -215,95 +233,67 @@ class ShizukuFirewallManager(
     }
 
     /**
-     * Applies NetCordon-style 3-state per-app firewall policy:
-     * - [com.aritrashield.app.data.model.AppFirewallMode.ALLOW]: Full foreground + background access.
-     * - [com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW]: Foreground only (background blocked).
-     * - [com.aritrashield.app.data.model.AppFirewallMode.BLOCK]: Full network blackout.
+     * Android forgets these rules on reboot, so they are applied again whenever Shizuku connects.
+     * Also keeps the system from putting this app (and its VPN) to sleep.
      */
-    suspend fun setAppFirewallMode(
-        app: FirewallAppInfo,
-        mode: com.aritrashield.app.data.model.AppFirewallMode
-    ): Boolean = withContext(Dispatchers.IO) {
-        val wifiAllowed = mode != com.aritrashield.app.data.model.AppFirewallMode.BLOCK
-        val mobileAllowed = mode != com.aritrashield.app.data.model.AppFirewallMode.BLOCK
-        val bgBlocked = mode != com.aritrashield.app.data.model.AppFirewallMode.ALLOW
+    private suspend fun onShizukuReady() {
+        if (FirewallPolicy.isValidPackageName(context.packageName)) {
+            execShell("cmd deviceidle whitelist +${context.packageName}")
+        }
+        var blocksWork = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        appRuleDao.getAllRules().forEach { rule ->
+            val mode = runCatching { AppFirewallMode.valueOf(rule.firewallMode) }.getOrNull() ?: return@forEach
+            if (mode == AppFirewallMode.ALLOW) return@forEach
+            val uid = runCatching { context.packageManager.getApplicationInfo(rule.packageName, 0).uid }
+                .getOrNull() ?: return@forEach
+            if (!applyIsolationMode(uid, rule.packageName, mode)) blocksWork = false
+        }
+        _systemBlocks.value = blocksWork && _status.value == ShizukuStatus.READY
+    }
 
+    /**
+     * Saves and applies the mode of one app. Allow and Soft Allow keep a Wi-Fi-only or mobile-only
+     * choice; leaving Block allows both again.
+     */
+    suspend fun setAppFirewallMode(app: FirewallAppInfo, mode: AppFirewallMode): Boolean =
+        withContext(Dispatchers.IO) {
+            val keep = mode != AppFirewallMode.BLOCK && app.firewallMode != AppFirewallMode.BLOCK
+            val blocked = mode == AppFirewallMode.BLOCK
+            save(
+                app,
+                wifi = !blocked && (!keep || app.wifiAllowed),
+                mobile = !blocked && (!keep || app.mobileAllowed),
+                mode = mode
+            )
+            applyIsolationMode(app.uid, app.packageName, mode)
+        }
+
+    /** Allows or forbids Wi-Fi or mobile data for one app. Forbidding both blocks it. */
+    suspend fun setLinks(app: FirewallAppInfo, wifi: Boolean, mobile: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            val mode = when {
+                !wifi && !mobile -> AppFirewallMode.BLOCK
+                app.firewallMode == AppFirewallMode.BLOCK -> AppFirewallMode.ALLOW
+                else -> app.firewallMode
+            }
+            save(app, wifi, mobile, mode)
+            if (mode != app.firewallMode) applyIsolationMode(app.uid, app.packageName, mode) else true
+        }
+
+    private suspend fun save(app: FirewallAppInfo, wifi: Boolean, mobile: Boolean, mode: AppFirewallMode) {
         appRuleDao.upsertRule(
             AppRuleEntity(
                 packageName = app.packageName,
                 uid = app.uid,
                 appName = app.appName,
                 isSystemApp = app.isSystemApp,
-                wifiAllowed = wifiAllowed,
-                mobileAllowed = mobileAllowed,
-                backgroundBlocked = bgBlocked,
+                wifiAllowed = wifi,
+                mobileAllowed = mobile,
+                backgroundBlocked = mode != AppFirewallMode.ALLOW,
                 firewallMode = mode.name
             )
         )
-        applyIsolationMode(app.uid, app.packageName, mode)
     }
-
-    /**
-     * Toggles Wi-Fi access for a given app and persists the state in Room.
-     */
-    suspend fun setWifiAllowed(app: FirewallAppInfo, allowed: Boolean): Boolean =
-        withContext(Dispatchers.IO) {
-            val mode = when {
-                !allowed && !app.mobileAllowed -> com.aritrashield.app.data.model.AppFirewallMode.BLOCK
-                !allowed || app.backgroundBlocked -> com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW
-                else -> com.aritrashield.app.data.model.AppFirewallMode.ALLOW
-            }
-            appRuleDao.upsertRule(
-                AppRuleEntity(
-                    packageName = app.packageName,
-                    uid = app.uid,
-                    appName = app.appName,
-                    isSystemApp = app.isSystemApp,
-                    wifiAllowed = allowed,
-                    mobileAllowed = app.mobileAllowed,
-                    backgroundBlocked = app.backgroundBlocked,
-                    firewallMode = mode.name
-                )
-            )
-            applyUidPolicy(
-                uid = app.uid,
-                packageName = app.packageName,
-                wifiAllowed = allowed,
-                mobileAllowed = app.mobileAllowed,
-                backgroundBlocked = app.backgroundBlocked
-            )
-        }
-
-    /**
-     * Toggles Mobile Data access for a given app and persists the state in Room.
-     */
-    suspend fun setMobileAllowed(app: FirewallAppInfo, allowed: Boolean): Boolean =
-        withContext(Dispatchers.IO) {
-            val mode = when {
-                !app.wifiAllowed && !allowed -> com.aritrashield.app.data.model.AppFirewallMode.BLOCK
-                !allowed || app.backgroundBlocked -> com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW
-                else -> com.aritrashield.app.data.model.AppFirewallMode.ALLOW
-            }
-            appRuleDao.upsertRule(
-                AppRuleEntity(
-                    packageName = app.packageName,
-                    uid = app.uid,
-                    appName = app.appName,
-                    isSystemApp = app.isSystemApp,
-                    wifiAllowed = app.wifiAllowed,
-                    mobileAllowed = allowed,
-                    backgroundBlocked = app.backgroundBlocked,
-                    firewallMode = mode.name
-                )
-            )
-            applyUidPolicy(
-                uid = app.uid,
-                packageName = app.packageName,
-                wifiAllowed = app.wifiAllowed,
-                mobileAllowed = allowed,
-                backgroundBlocked = app.backgroundBlocked
-            )
-        }
 
     suspend fun blockAllUserBackground(apps: List<FirewallAppInfo>): Int =
         withContext(Dispatchers.IO) {
@@ -358,6 +348,7 @@ class ShizukuFirewallManager(
         packageName: String,
         mode: com.aritrashield.app.data.model.AppFirewallMode
     ): Boolean {
+        if (!FirewallPolicy.isValidPackageName(packageName) || uid < 0) return false
         if (_status.value != ShizukuStatus.READY) {
             _diagnostics.value = _diagnostics.value.copy(
                 lastCommand = "Saved locally ($packageName -> ${mode.label})",
@@ -413,78 +404,16 @@ class ShizukuFirewallManager(
             }
         }
 
-        val combined = cmds.joinToString("; ")
-        val (success, output) = execShell(combined)
+        val (ran, output) = execShell(cmds.joinToString("; "))
+        var success = ran
+        if (mode == com.aritrashield.app.data.model.AppFirewallMode.BLOCK) {
+            success = execShell("cmd connectivity set-package-networking-enabled false $packageName").first
+            if (!success) _systemBlocks.value = false
+        }
         _diagnostics.value = _diagnostics.value.copy(
             lastCommand = "$packageName -> ${mode.label}",
             lastResult = if (success) "OK" else output.ifBlank { "Applied with warnings" }
         )
-        return success
-    }
-
-    /**
-     * Applies per-app UID network restrictions asynchronously via Shizuku.
-     * Uses Android's `cmd netpolicy` / `cmd connectivity` commands (and `iptables` fallback when running as root UID 0).
-     */
-    private fun applyUidPolicy(
-        uid: Int,
-        packageName: String,
-        wifiAllowed: Boolean,
-        mobileAllowed: Boolean,
-        backgroundBlocked: Boolean
-    ): Boolean {
-        if (_status.value != ShizukuStatus.READY) {
-            _diagnostics.value = _diagnostics.value.copy(
-                lastCommand = "Saved locally ($packageName)",
-                lastResult = "Rule queued — start Shizuku to enforce"
-            )
-            return false
-        }
-
-        val blockAll = !wifiAllowed && !mobileAllowed
-        val cmds = mutableListOf<String>()
-
-        // Standard non-root ADB/Shizuku network policy controls
-        if (blockAll || backgroundBlocked || !mobileAllowed) {
-            cmds.add("cmd netpolicy add restrict-background-blacklist $uid")
-        } else {
-            cmds.add("cmd netpolicy remove restrict-background-blacklist $uid")
-        }
-
-        // Newer Android (12+) connectivity chain control for stricter package isolation
-        if (blockAll) {
-            cmds.add("cmd connectivity set-package-networking-enabled false $packageName")
-        } else {
-            cmds.add("cmd connectivity set-package-networking-enabled true $packageName")
-        }
-
-        // Optional iptables rules when Shizuku runs under root (uid == 0)
-        if (_diagnostics.value.uid == 0) {
-            cmds.add(
-                if (!wifiAllowed) {
-                    "iptables -I OUTPUT -m owner --uid-owner $uid -o wlan+ -j REJECT"
-                } else {
-                    "iptables -D OUTPUT -m owner --uid-owner $uid -o wlan+ -j REJECT 2>/dev/null || true"
-                }
-            )
-            cmds.add(
-                if (!mobileAllowed) {
-                    "iptables -I OUTPUT -m owner --uid-owner $uid -o rmnet+ -j REJECT"
-                } else {
-                    "iptables -D OUTPUT -m owner --uid-owner $uid -o rmnet+ -j REJECT 2>/dev/null || true"
-                }
-            )
-        }
-
-        val combined = cmds.joinToString("; ")
-        val (success, output) = execShell(combined)
-        _diagnostics.value = _diagnostics.value.copy(
-            lastCommand = combined.take(96),
-            lastResult = if (success) "OK" else output.ifBlank { "Command returned non-zero" }
-        )
-        if (!success) {
-            _lastError.value = "Policy update warning for $packageName"
-        }
         return success
     }
 
@@ -525,6 +454,7 @@ class ShizukuFirewallManager(
         val imported = mutableListOf<AppRuleEntity>()
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
+            if (!FirewallPolicy.isValidPackageName(obj.getString("packageName"))) continue
             val wifi = obj.optBoolean("wifiAllowed", true)
             val mobile = obj.optBoolean("mobileAllowed", true)
             val bg = obj.optBoolean("backgroundBlocked", false)

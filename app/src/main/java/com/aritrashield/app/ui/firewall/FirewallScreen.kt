@@ -1,5 +1,7 @@
 package com.aritrashield.app.ui.firewall
 
+import com.aritrashield.app.ui.components.GlassCard
+import com.aritrashield.app.ui.components.GlassDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
@@ -27,8 +31,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -79,6 +81,7 @@ fun FirewallScreen(
     onExportJson: ((String) -> Unit) -> Unit,
     onImportJson: (String) -> Unit,
     onShizukuAction: () -> Unit,
+    onSetLinks: (FirewallAppInfo, Boolean, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -106,7 +109,7 @@ fun FirewallScreen(
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold)
                 )
                 Text(
-                    text = "${apps.size} apps · Per-app Wi-Fi & Mobile rules",
+                    text = "${apps.size} apps · rules apply while protection is on",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -251,7 +254,8 @@ fun FirewallScreen(
                 items(apps, key = { it.packageName }) { app ->
                     FirewallAppRow(
                         app = app,
-                        onSetMode = { onSetFirewallMode(app, it) }
+                        onSetMode = { onSetFirewallMode(app, it) },
+                        onSetLinks = { wifi, mobile -> onSetLinks(app, wifi, mobile) }
                     )
                 }
             }
@@ -260,7 +264,7 @@ fun FirewallScreen(
 
     // Export JSON Dialog
     showExportDialog?.let { json ->
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showExportDialog = null },
             title = { Text("Exported Firewall Rules") },
             text = {
@@ -292,7 +296,7 @@ fun FirewallScreen(
 
     // Import JSON Dialog
     if (showImportDialog) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showImportDialog = false },
             title = { Text("Import Firewall Rules") },
             text = {
@@ -327,12 +331,15 @@ fun FirewallScreen(
 @Composable
 private fun FirewallAppRow(
     app: FirewallAppInfo,
-    onSetMode: (AppFirewallMode) -> Unit
+    onSetMode: (AppFirewallMode) -> Unit,
+    onSetLinks: (Boolean, Boolean) -> Unit
 ) {
-    val modeLabel = when (app.firewallMode) {
-        AppFirewallMode.ALLOW -> "Full access"
-        AppFirewallMode.SOFT_ALLOW -> "Foreground only · Background blocked"
-        AppFirewallMode.BLOCK -> "All connections blocked"
+    val modeLabel = when {
+        app.firewallMode == AppFirewallMode.BLOCK -> "All connections blocked"
+        !app.wifiAllowed -> "Mobile data only"
+        !app.mobileAllowed -> "Wi-Fi only"
+        app.firewallMode == AppFirewallMode.SOFT_ALLOW -> "Foreground only · needs Shizuku"
+        else -> "Full access"
     }
     val modeColor = when (app.firewallMode) {
         AppFirewallMode.ALLOW -> Color(0xFF10B981)
@@ -340,7 +347,7 @@ private fun FirewallAppRow(
         AppFirewallMode.BLOCK -> Color(0xFFEF4444)
     }
 
-    Card(
+    GlassCard(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()
@@ -403,6 +410,20 @@ private fun FirewallAppRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { onSetLinks(!app.wifiAllowed, app.mobileAllowed) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Wifi,
+                        contentDescription = if (app.wifiAllowed) "Block on Wi-Fi" else "Allow on Wi-Fi",
+                        tint = if (app.wifiAllowed) Color(0xFF10B981) else Color(0xFFEF4444)
+                    )
+                }
+                IconButton(onClick = { onSetLinks(app.wifiAllowed, !app.mobileAllowed) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.CellTower,
+                        contentDescription = if (app.mobileAllowed) "Block on mobile data" else "Allow on mobile data",
+                        tint = if (app.mobileAllowed) Color(0xFF10B981) else Color(0xFFEF4444)
                     )
                 }
             }

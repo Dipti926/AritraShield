@@ -7,7 +7,6 @@ import com.aritrashield.app.data.local.AritraShieldDatabase
 import com.aritrashield.app.data.local.BlocklistEntity
 import com.aritrashield.app.data.local.DnsLogEntity
 import com.aritrashield.app.data.model.AdBlockStats
-import com.aritrashield.app.data.model.DualLaneMode
 import com.aritrashield.app.data.model.DualLaneStats
 import com.aritrashield.app.data.model.EngineState
 import com.aritrashield.app.data.model.SpeedMetrics
@@ -62,14 +61,11 @@ class UnifiedNetworkEngineRepository(
     init {
         scope.launch {
             seedDefaultBlocklistsIfEmpty()
-            val dualEnabled = preferences.dualLaneEnabled.first()
-            val dualMode = preferences.dualLaneMode.first()
             val adBlockEnabled = preferences.adBlockEnabled.first()
             val whitelist = preferences.dnsWhitelist.first()
             val blacklist = preferences.dnsBlacklist.first()
 
-            dualLaneManager.setEnabled(dualEnabled)
-            dualLaneManager.setMode(dualMode)
+            dualLaneManager.setPowerProfile(preferences.powerProfile.first())
             dnsFilterEngine.setEnabled(adBlockEnabled)
             dnsFilterEngine.loadUserOverrides(whitelist, blacklist)
             dnsFilterEngine.loadCachedBlocklists()
@@ -210,16 +206,6 @@ class UnifiedNetworkEngineRepository(
         }
     }
 
-    override suspend fun setDualLaneEnabled(enabled: Boolean) {
-        preferences.setDualLaneEnabled(enabled)
-        dualLaneManager.setEnabled(enabled)
-    }
-
-    override suspend fun setDualLaneMode(mode: DualLaneMode) {
-        preferences.setDualLaneMode(mode)
-        dualLaneManager.setMode(mode)
-    }
-
     /**
      * Runs a multi-stream throughput probe across all available lanes (Wi-Fi + Cellular
      * in parallel when Dual-Lane is enabled), measuring aggregate real-world speed.
@@ -231,10 +217,9 @@ class UnifiedNetworkEngineRepository(
         val resultMbps = try {
             val wifi = dualLaneManager.getWifiNetwork()
             val cell = dualLaneManager.getCellularNetwork()
-            val dualEnabled = dualLaneManager.dualLaneStats.value.enabled
 
             val targets: List<android.net.Network?> = when {
-                dualEnabled && wifi != null && cell != null -> listOf(wifi, wifi, cell, cell)
+                wifi != null && cell != null -> listOf(wifi, wifi, cell, cell)
                 wifi != null -> listOf(wifi, wifi)
                 cell != null -> listOf(cell, cell)
                 else -> listOf(null)
@@ -305,6 +290,24 @@ class UnifiedNetworkEngineRepository(
 
     override suspend fun clearDnsLogs() {
         database.dnsLogDao().clearLogs()
+    }
+
+    suspend fun importHostsFile(name: String, input: InputStream): Int {
+        val count = dnsFilterEngine.importHostsFile(name, input)
+        if (count > 0) pushAdBlockRulesToGo()
+        return count
+    }
+
+    /** Reloads from the cached copies, after a list was removed or switched off. */
+    suspend fun reloadBlocklists() {
+        dnsFilterEngine.loadCachedBlocklists()
+        pushAdBlockRulesToGo()
+    }
+
+    suspend fun deleteBlocklist(entity: BlocklistEntity) {
+        database.blocklistDao().delete(entity)
+        dnsFilterEngine.deleteCache(entity)
+        reloadBlocklists()
     }
 
     suspend fun syncBlocklists(): Int {

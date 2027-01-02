@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -109,7 +110,10 @@ class DnsFilterEngine(
         private const val UPSTREAM_SECONDARY = "8.8.8.8"
         private const val DNS_PORT = 53
         private const val UPSTREAM_TIMEOUT_MS = 1500
-        private const val MAX_DOMAINS_PER_LIST = 180_000
+        /** Cache files are rewritten with this prefix for a list's exceptions. */
+        private const val ALLOW_PREFIX = "@@"
+        private const val MAX_FILE_CHARS = 30_000_000
+        const val FILE_SCHEME = "file:"
         private const val CACHE_MAX_ENTRIES = 1024
         private const val CACHE_TTL_MS = 30_000L
         private const val LOG_FLUSH_INTERVAL_MS = 1000L
@@ -154,6 +158,9 @@ class DnsFilterEngine(
     private var bloomFilter: DomainBloomFilter = DomainBloomFilter().apply {
         STARTER_BLOCKLIST.forEach { add(it) }
     }
+
+    @Volatile
+    private var listExceptions: Set<String> = emptySet()
 
     private val userWhitelist = ConcurrentHashMap.newKeySet<String>()
     private val userBlacklist = ConcurrentHashMap.newKeySet<String>()
@@ -234,7 +241,8 @@ class DnsFilterEngine(
     /**
      * Returns user-whitelisted domains as newline-separated text for the native Go `dnsblock` filter.
      */
-    fun exportWhitelistText(): String = userWhitelist.joinToString("\n")
+    fun exportWhitelistText(): String =
+        (userWhitelist + listExceptions.filterNot { userBlacklist.contains(it) }).joinToString("\n")
 
     /**
      * Checks whether [rawDomain] should be blocked in O(1) time.
@@ -248,6 +256,7 @@ class DnsFilterEngine(
         while (candidate != null) {
             if (userWhitelist.contains(candidate)) return null
             if (userBlacklist.contains(candidate)) return "Custom Blacklist"
+            if (listExceptions.contains(candidate)) return null
 
             if (bloomFilter.mightContain(candidate) && blockedDomains.contains(candidate)) {
                 return if (candidate == domain) "Filter List" else "Filter List ($candidate)"
@@ -306,7 +315,7 @@ class DnsFilterEngine(
 
         val upstreamResp = withContext(Dispatchers.IO) {
             forwardDnsQuery(queryPayload, vpnService, dualLaneManager)
-        } ?: return buildBlockedDnsResponse(queryPayload, parsed, useNxDomain = true)
+        } ?: return buildServFail(queryPayload) // "try again", never "this site does not exist"
 
         if (upstreamResp.size >= 12) {
             val rcode = upstreamResp[3].toInt() and 0x0F
@@ -392,12 +401,15 @@ class DnsFilterEngine(
         STARTER_BLOCKLIST.forEach { newBloom.add(it) }
 
         val enabledLists = blocklistDao.observeAll().first().filter { it.isEnabled }
+        val exceptions = HashSet<String>()
         enabledLists.forEach { entity ->
             val file = cacheFileFor(entity)
             if (file.exists()) {
                 file.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
-                        if (line.isNotBlank()) {
+                        if (line.startsWith(ALLOW_PREFIX)) {
+                            exceptions.add(line.substring(ALLOW_PREFIX.length))
+                        } else if (line.isNotBlank()) {
                             newSet.add(line)
                             newBloom.add(line)
                         }
@@ -405,6 +417,7 @@ class DnsFilterEngine(
                 }
             }
         }
+        listExceptions = exceptions
 
         blockedDomains = newSet
         bloomFilter = newBloom
@@ -422,24 +435,14 @@ class DnsFilterEngine(
         var syncedCount = 0
 
         try {
-            val lists = blocklistDao.observeAll().first().filter { it.isEnabled }
+            // Imported files have nothing to download; their copy is already in place.
+            val lists = blocklistDao.observeAll().first()
+                .filter { it.isEnabled && !it.url.startsWith(FILE_SCHEME) }
             for (entity in lists) {
                 runCatching {
-                    val domains = downloadAndParseList(entity.url)
-                    if (domains.isNotEmpty()) {
-                        val file = cacheFileFor(entity)
-                        file.bufferedWriter().use { writer ->
-                            domains.forEach { d ->
-                                writer.write(d)
-                                writer.newLine()
-                            }
-                        }
-                        blocklistDao.insert(
-                            entity.copy(
-                                domainCount = domains.size.toLong(),
-                                lastUpdated = System.currentTimeMillis()
-                            )
-                        )
+                    val parsed = downloadAndParseList(entity.url)
+                    if (parsed.blocked.isNotEmpty()) {
+                        writeCache(entity, parsed)
                         syncedCount++
                     }
                 }.onFailure { ex ->
@@ -453,58 +456,74 @@ class DnsFilterEngine(
         syncedCount
     }
 
-    private fun downloadAndParseList(urlStr: String): Set<String> {
-        val result = HashSet<String>(16_384)
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+    private suspend fun writeCache(entity: BlocklistEntity, parsed: HostsParser.Result) {
+        cacheFileFor(entity).bufferedWriter().use { writer ->
+            parsed.blocked.forEach { writer.write(it); writer.newLine() }
+            parsed.allowed.forEach { writer.write(ALLOW_PREFIX + it); writer.newLine() }
+        }
+        blocklistDao.insert(
+            entity.copy(domainCount = parsed.blocked.size.toLong(), lastUpdated = System.currentTimeMillis())
+        )
+    }
+
+    /** Adds a hosts file picked on the device. Returns the number of domains, 0 if it has none. */
+    suspend fun importHostsFile(name: String, input: InputStream): Int = withContext(Dispatchers.IO) {
+        val parsed = input.bufferedReader().use { HostsParser.parse(boundedLines(it)) }
+        if (parsed.blocked.isEmpty()) return@withContext 0
+        // The id is part of the cache file's name, so it has to be fixed before writing.
+        val entity = BlocklistEntity(
+            id = System.currentTimeMillis(),
+            name = name.take(60),
+            url = FILE_SCHEME + name.take(120),
+            description = "Imported hosts file",
+            isEnabled = true,
+            isCustom = true
+        )
+        writeCache(entity, parsed)
+        loadCachedBlocklists()
+        parsed.blocked.size
+    }
+
+    fun deleteCache(entity: BlocklistEntity) {
+        cacheFileFor(entity).delete()
+    }
+
+    /** Lines of at most a sensible total size, so a wrong file cannot exhaust memory. */
+    private fun boundedLines(reader: BufferedReader): Sequence<String> = sequence {
+        var total = 0L
+        val line = StringBuilder()
+        while (total < MAX_FILE_CHARS) {
+            val c = reader.read()
+            if (c < 0) break
+            total++
+            if (c == '\n'.code) {
+                yield(line.toString())
+                line.setLength(0)
+            } else if (line.length < 2048) {
+                line.append(c.toChar())
+            }
+        }
+        if (line.isNotEmpty()) yield(line.toString())
+    }
+
+    private fun downloadAndParseList(urlStr: String): HostsParser.Result {
+        val url = URL(urlStr.trim())
+        require(url.protocol.equals("https", ignoreCase = true)) { "Only https:// lists are downloaded" }
+        val conn = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 8_000
             readTimeout = 15_000
             requestMethod = "GET"
-            setRequestProperty("User-Agent", "AritraShield/2.1")
+            setRequestProperty("User-Agent", "AritraShield")
         }
 
         try {
             if (conn.responseCode !in 200..299) {
                 throw IllegalStateException("HTTP ${conn.responseCode}")
             }
-            BufferedReader(InputStreamReader(conn.inputStream)).use { reader ->
-                var line: String? = reader.readLine()
-                while (line != null && result.size < MAX_DOMAINS_PER_LIST) {
-                    parseFilterLine(line)?.let { result.add(it) }
-                    line = reader.readLine()
-                }
-            }
+            return BufferedReader(InputStreamReader(conn.inputStream)).use { HostsParser.parse(boundedLines(it)) }
         } finally {
             conn.disconnect()
         }
-        return result
-    }
-
-    internal fun parseFilterLine(raw: String): String? {
-        var line = raw.trim()
-        if (line.isEmpty() || line.startsWith("#") || line.startsWith("!") || line.startsWith("[")) {
-            return null
-        }
-
-        val hashIdx = line.indexOf('#')
-        if (hashIdx >= 0) line = line.substring(0, hashIdx).trim()
-
-        if (line.startsWith("||")) {
-            val withoutPrefix = line.removePrefix("||")
-            val caretIdx = withoutPrefix.indexOfAny(charArrayOf('^', '/', '$'))
-            val domain = if (caretIdx >= 0) withoutPrefix.substring(0, caretIdx) else withoutPrefix
-            return normalizeDomain(domain)
-        }
-
-        val parts = line.split(Regex("\\s+"))
-        if (parts.size >= 2 && (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1" || parts[0] == "::1")) {
-            return normalizeDomain(parts[1])
-        }
-
-        if (!line.contains(' ') && line.contains('.')) {
-            return normalizeDomain(line)
-        }
-
-        return null
     }
 
     private fun parseDnsQuestion(dnsPayload: ByteArray): ParsedDnsQuestion? {
