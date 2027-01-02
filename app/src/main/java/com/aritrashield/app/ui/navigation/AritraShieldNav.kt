@@ -1,8 +1,18 @@
 package com.aritrashield.app.ui.navigation
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.aritrashield.app.ui.components.AmbientBackground
+import com.aritrashield.app.ui.components.frosted
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.haze
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -28,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -41,9 +50,6 @@ import com.aritrashield.app.ui.booster.SpeedBoosterScreen
 import com.aritrashield.app.ui.dashboard.DashboardScreen
 import com.aritrashield.app.ui.firewall.FirewallScreen
 import com.aritrashield.app.ui.firewall.FirewallViewModel
-import com.aritrashield.app.ui.loadbalancer.AppRoutingScreen
-import com.aritrashield.app.ui.loadbalancer.LoadBalancerDashboardScreen
-import com.aritrashield.app.ui.loadbalancer.LoadBalancerViewModel
 import kotlinx.coroutines.launch
 
 enum class AritraShieldDestination(
@@ -52,13 +58,10 @@ enum class AritraShieldDestination(
     val icon: ImageVector
 ) {
     DASHBOARD("dashboard", "Home", Icons.Rounded.Home),
-    BALANCER("load_balancer", "Balancer", Icons.Rounded.SwapHoriz),
+    BOOSTER("booster", "Merge", Icons.Rounded.SwapHoriz),
     FIREWALL("firewall", "Firewall", Icons.Rounded.Shield),
-    BOOSTER("booster", "Booster", Icons.Rounded.Speed),
     ADBLOCK("adblock", "AdBlock", Icons.Rounded.Block)
 }
-
-private const val ROUTE_APP_ROUTING = "load_balancer_app_routing"
 
 @Composable
 fun AritraShieldRoot(
@@ -108,22 +111,6 @@ fun AritraShieldRoot(
             .take(80)
     }
 
-    val loadBalancerViewModel: LoadBalancerViewModel = viewModel()
-    val lbNetworkState by loadBalancerViewModel.networkState.collectAsStateWithLifecycle()
-    val lbElapsedMs by loadBalancerViewModel.elapsedDurationMs.collectAsStateWithLifecycle()
-    val lbSpeedTestResult by loadBalancerViewModel.speedTestResult.collectAsStateWithLifecycle()
-    val lbApps by loadBalancerViewModel.filteredApps.collectAsStateWithLifecycle()
-    val lbSearchQuery by loadBalancerViewModel.searchQuery.collectAsStateWithLifecycle()
-    val lbIsLoadingApps by loadBalancerViewModel.isLoadingApps.collectAsStateWithLifecycle()
-
-    val dualVpnPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            loadBalancerViewModel.startAfterPermissionGranted()
-        }
-    }
-
     LaunchedEffect(feedbackMessage) {
         feedbackMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -144,13 +131,24 @@ fun AritraShieldRoot(
         }
     }
 
+    val glass = remember { HazeState() }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
+            // A floating sheet of frosted glass; the screens scroll underneath it.
             NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                containerColor = Color.Transparent,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .height(72.dp)
+                    .clip(RoundedCornerShape(36.dp))
+                    .frosted(glass)
+                    .border(0.8.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(36.dp))
             ) {
                 AritraShieldDestination.entries.forEach { dest ->
                     val selected = currentRoute == dest.route
@@ -169,10 +167,14 @@ fun AritraShieldRoot(
             }
         }
     ) { innerPadding ->
+        Box(Modifier.fillMaxSize().haze(glass)) {
+        AmbientBackground()
         NavHost(
             navController = navController,
             startDestination = AritraShieldDestination.DASHBOARD.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .padding(top = innerPadding.calculateTopPadding())
+                .navigationBarsPadding()
         ) {
             composable(AritraShieldDestination.DASHBOARD.route) {
                 DashboardScreen(
@@ -189,41 +191,6 @@ fun AritraShieldRoot(
                     errorMessage = lastErrorMessage
                 )
             }
-            composable(AritraShieldDestination.BALANCER.route) {
-                LoadBalancerDashboardScreen(
-                    state = lbNetworkState,
-                    elapsedDurationMs = lbElapsedMs,
-                    speedTestResult = lbSpeedTestResult,
-                    onToggleConnection = {
-                        val consentIntent = loadBalancerViewModel.toggleConnection()
-                        if (consentIntent != null) {
-                            dualVpnPermissionLauncher.launch(consentIntent)
-                        }
-                    },
-                    onSelectRoutingMode = loadBalancerViewModel::selectRoutingMode,
-                    onWifiWeightChanged = loadBalancerViewModel::updateWifiWeightPercent,
-                    onRunSpeedTest = loadBalancerViewModel::runSpeedTest,
-                    onOpenAppRouting = {
-                        navController.navigate(ROUTE_APP_ROUTING) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onDismissCellularWarning = loadBalancerViewModel::dismissCellularSleepWarning,
-                    onToggleKeepCellularStandby = loadBalancerViewModel::setKeepCellularStandbyScreenOff,
-                    onSelectBoostProfile = loadBalancerViewModel::selectBoostProfile,
-                    onUiVisibilityChanged = loadBalancerViewModel::setUiVisible
-                )
-            }
-            composable(ROUTE_APP_ROUTING) {
-                AppRoutingScreen(
-                    apps = lbApps,
-                    isLoading = lbIsLoadingApps,
-                    searchQuery = lbSearchQuery,
-                    onSearchQueryChange = loadBalancerViewModel::updateSearchQuery,
-                    onSetAppPolicy = loadBalancerViewModel::setAppPolicy,
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
             composable(AritraShieldDestination.FIREWALL.route) {
                 FirewallScreen(
                     apps = firewallApps,
@@ -238,18 +205,13 @@ fun AritraShieldRoot(
                     onResetRules = firewallViewModel::resetAllRules,
                     onExportJson = firewallViewModel::exportRules,
                     onImportJson = firewallViewModel::importRules,
-                    onShizukuAction = firewallViewModel::handleShizukuAction
+                    onShizukuAction = firewallViewModel::handleShizukuAction,
+                    onSetLinks = firewallViewModel::setLinks
                 )
             }
             composable(AritraShieldDestination.BOOSTER.route) {
                 SpeedBoosterScreen(
                     stats = dualLaneStats,
-                    onToggleDualLane = { enabled ->
-                        scope.launch { engineRepository.setDualLaneEnabled(enabled) }
-                    },
-                    onSelectMode = { mode ->
-                        scope.launch { engineRepository.setDualLaneMode(mode) }
-                    },
                     onRunSpeedTest = {
                         scope.launch { engineRepository.runSpeedTest() }
                     },
@@ -258,12 +220,6 @@ fun AritraShieldRoot(
                             appRef.preferences.setPowerProfile(profile)
                             appRef.dualLaneNetworkManager.setPowerProfile(profile)
                         }
-                    },
-                    onToggleBoostNow = { active ->
-                        appRef.dualLaneNetworkManager.setBoostNow(active)
-                    },
-                    onUiVisibilityChanged = { visible ->
-                        appRef.dualLaneNetworkManager.setUiVisible(visible)
                     },
                     blockQuic = blockQuic,
                     onToggleBlockQuic = adBlockViewModel::setBlockQuic,
@@ -305,6 +261,24 @@ fun AritraShieldRoot(
                             snackbarHostState.showSnackbar(msg)
                         }
                     },
+                    onImportHostsFile = { uri ->
+                        val resolver = context.contentResolver
+                        val name = runCatching {
+                            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                        }.getOrNull() ?: "hosts"
+                        adBlockViewModel.importHostsFile(name, { resolver.openInputStream(uri) }) { count ->
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    when {
+                                        count > 0 -> "Imported $count domains from $name"
+                                        count == 0 -> "No domains found in $name"
+                                        else -> "Could not read $name"
+                                    }
+                                )
+                            }
+                        }
+                    },
                     onSyncBlocklists = {
                         adBlockViewModel.syncBlocklists()
                         scope.launch {
@@ -317,6 +291,7 @@ fun AritraShieldRoot(
                     onToggleLiveNotification = adBlockViewModel::setShowLiveNotification
                 )
             }
+        }
         }
     }
 }

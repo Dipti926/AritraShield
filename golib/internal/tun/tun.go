@@ -50,12 +50,18 @@ type tunProxy struct{ b *engine.Balancer }
 // Android implements it with ConnectivityManager.getConnectionOwnerUid. Set it before Start.
 var OwnerFunc func(proto int, srcIP string, srcPort int, dstIP string, dstPort int) int
 
-// group names the app that owns the flow, or nothing if that is unknown.
-func group(proto int, m *M.Metadata, dst string) string {
+// ownerUID is the app that owns the flow, or -1 if that is unknown.
+func ownerUID(proto int, m *M.Metadata, dst string) int {
 	if own := OwnerFunc; own != nil {
-		if uid := own(proto, m.SrcIP.Unmap().String(), int(m.SrcPort), dst, int(m.DstPort)); uid >= 0 {
-			return "app:" + strconv.Itoa(uid)
-		}
+		return own(proto, m.SrcIP.Unmap().String(), int(m.SrcPort), dst, int(m.DstPort))
+	}
+	return -1
+}
+
+// group names the owning app, or nothing if that is unknown.
+func group(uid int) string {
+	if uid >= 0 {
+		return "app:" + strconv.Itoa(uid)
 	}
 	return ""
 }
@@ -69,6 +75,16 @@ func (p tunProxy) DialContext(ctx context.Context, m *M.Metadata) (conn net.Conn
 		}
 	}()
 	dst := m.DstIP.Unmap().String()
+	// Android's "automatic" Private DNS would move the tunnel's own resolvers to DNS-over-TLS,
+	// where ads can't be filtered. Refusing it makes Android stay on plain DNS.
+	if m.DstPort == 853 && dnsblock.Global.Enabled() && tunnelResolvers[dst] {
+		return nil, errRefused
+	}
+	uid := ownerUID(6, m, dst)
+	links := allowedLinks(uid)
+	if links == 0 {
+		return nil, errBlocked
+	}
 	// A device on one of the networks' own subnets (camera, router page, NAS) is only reachable
 	// there, so it skips balancing, and works even when that network has no internet.
 	if idx := nics.Local(m.DstIP.Unmap()); idx != 0 {
@@ -79,7 +95,7 @@ func (p tunProxy) DialContext(ctx context.Context, m *M.Metadata) (conn net.Conn
 		}
 		return &keepReading{Conn: conn}, nil
 	}
-	conn, err = p.b.DialPinnedGroup(ctx, dst, int(m.DstPort), group(6, m, dst))
+	conn, err = p.b.DialPinnedGroup(engine.WithLinks(ctx, links), dst, int(m.DstPort), group(uid))
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +111,16 @@ func (p tunProxy) DialUDP(m *M.Metadata) (pc net.PacketConn, err error) {
 		}
 	}()
 	d := m.DstIP.Unmap()
+	// Looking up the owner costs a call into Android, so only do it when the answer matters.
+	uid := -1
+	if hasRules() || m.DstPort == 443 {
+		uid = ownerUID(17, m, d.String())
+	}
+	links := allowedLinks(uid)
+	if links == 0 {
+		return nil, errBlocked
+	}
+	ctx := engine.WithLinks(context.Background(), links)
 	f := engine.Fam4
 	if d.Is6() {
 		f = engine.Fam6
@@ -120,9 +146,9 @@ func (p tunProxy) DialUDP(m *M.Metadata) (pc net.PacketConn, err error) {
 	// UDP to port 443 is QUIC, where one socket can carry a whole download. It has to count in the
 	// balancing like a TCP connection, or such downloads pile onto one network by chance.
 	if m.DstPort == 443 {
-		return p.b.ListenUDPFlow(context.Background(), f, group(17, m, d.String()), d.String())
+		return p.b.ListenUDPFlow(ctx, f, group(uid), d.String())
 	}
-	return p.b.ListenUDP(context.Background(), f)
+	return p.b.ListenUDP(ctx, f)
 }
 
 // Tun owns the stack built on the VPN's file descriptor.

@@ -7,12 +7,6 @@ enum class ThemeMode(val label: String) {
     AMOLED("AMOLED Black")
 }
 
-enum class DualLaneMode(val label: String, val description: String) {
-    SMART_BALANCE("Smart Balance", "Instant speed & latency-weighted — routes most traffic through the fastest link"),
-    SPEED_BOOST("Speed Boost", "Even split — spreads parallel connections evenly across Wi-Fi & Mobile Data"),
-    FAILOVER("Failover", "Fast Failover — lowest-latency DNS/control, pins bulk traffic to Wi-Fi with instant switch on drop")
-}
-
 enum class EngineState {
     STOPPED,
     STARTING,
@@ -69,32 +63,38 @@ data class DiagLogItem(
     val timestamp: Long
 )
 
-enum class PowerProfile(val label: String, val description: String) {
-    ULTRA_ECO(
-        label = "Ultra-Eco",
-        description = "Zero-Copy DNS-Only TUN on healthy link; shifts to Full-Tunnel (MTU 8500) only when Wi-Fi lags/drops or Boost is tapped"
-    ),
+// The names of the first, second and last entry are what earlier versions saved.
+enum class PowerProfile(val label: String, val shortLabel: String, val description: String) {
     SMART_SPILLOVER(
-        label = "Smart Spillover",
-        description = "Full-Tunnel (MTU 8500), Wi-Fi-first with lazy Cellular wakeup only under heavy parallel streams"
+        label = "Smart Merge",
+        shortLabel = "Smart",
+        description = "Uses both networks. Light traffic stays on Wi-Fi; mobile data joins in for downloads and heavy use."
     ),
     MAX_SPEED(
         label = "Max Speed",
-        description = "Full-Tunnel (MTU 8500) with both Wi-Fi + Cellular actively bound"
+        shortLabel = "Max",
+        description = "Both networks carry traffic all the time, also with the screen off. Uses the most battery and mobile data."
+    ),
+    FAILOVER(
+        label = "Stable",
+        shortLabel = "Stable",
+        description = "Stays on Wi-Fi and moves new connections to mobile data when Wi-Fi stops working. Lowest mobile data use."
+    ),
+    ULTRA_ECO(
+        label = "Battery Saver",
+        shortLabel = "Saver",
+        description = "No merging. Only DNS goes through the app, for ad blocking. Firewall rules that need the tunnel still turn it on."
     )
 }
 
 enum class TunMode(val label: String, val shortLabel: String) {
-    DNS_ONLY("Mode A · Zero-Copy DNS-Only (0% Proxy CPU)", "DNS-Only"),
-    FULL_TUNNEL("Mode B · Full-Tunnel Bonding (MTU 8500)", "Full-Tunnel")
+    DNS_ONLY("DNS only", "DNS-Only"),
+    FULL_TUNNEL("Full tunnel", "Full-Tunnel")
 }
 
 data class DualLaneStats(
-    val enabled: Boolean = false,
-    val mode: DualLaneMode = DualLaneMode.SMART_BALANCE,
-    val powerProfile: PowerProfile = PowerProfile.ULTRA_ECO,
+    val powerProfile: PowerProfile = PowerProfile.SMART_SPILLOVER,
     val tunMode: TunMode = TunMode.DNS_ONLY,
-    val boostNowActive: Boolean = false,
     val cellularRadioRequested: Boolean = false,
     val appCpuSeconds: Double = 0.0,
     val wifi: NetworkInterfaceStats = NetworkInterfaceStats(

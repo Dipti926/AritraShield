@@ -10,6 +10,9 @@
 - v4.0.0: Hybrid Dual-Mode TUN (Mode A Zero-Copy DNS-Only 10.0.0.53/32 & Mode B Full-Tunnel MTU 8500), strict lazy Cellular acquisition, zero polling loops in AritraShieldVpnService/DualVpnService, Power Mode selector, Boost Now, and Real CPU vs OS Radio diagnostic
 - v4.1.0: ported upstream net-merge phone.go (2m cellular keep-alive, standby() offload, heard[f] passive probe skipping, exponential Suspect backoff, opt-in cooling), recheck[f] busy guard, 30s UDP timeout, adaptive idle tick() (5s/15s), removed eager startMonitor() in DNS-Only mode, fixed Smart Spillover to use standby()
 
+- v5.0.0: merging on by default (4 modes), in-tunnel no-root firewall, hosts import, glass UI, upstream net-merge engine fixes, removed the second (Kotlin) VPN engine
+
 ## Open / Next
-- Verify on device: VPN start, websites & YouTube loading, battery drain (report issues via Booster -> Engine Diagnostics trace)
-- Tune dynamic Wi-Fi/mobile routing further if real-world tests show stutter
+- Verify on device: both networks carrying traffic, per-app Wi-Fi/mobile rules, battery drain, blur look
+- Status-bar speed and live-notification switches have no effect yet (notification is static since v4.0.0)
+- docs/index.html and screenshots still describe the old interface

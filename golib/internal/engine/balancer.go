@@ -152,7 +152,7 @@ func (b *Balancer) dialTCP(ctx context.Context, host string, port int, group str
 	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
 		f, network = Fam6, "tcp6"
 	}
-	tried := map[string]struct{}{}
+	tried := b.S.excluded(linksFrom(ctx))
 	rep := byte(repFailure)
 	var lastErr error = errors.New("no usable network adapter")
 	if f == Fam6 {
@@ -215,21 +215,16 @@ func Relay(client, upstream net.Conn, sl *Slot, f Family, s *Scheduler) {
 func relay(client, upstream net.Conn, sl *Slot, f Family, s *Scheduler, key string) {
 	activity := s.trackKey(sl, f, key)
 	var wg sync.WaitGroup
-	var once sync.Once
-	release := func() {
-		once.Do(func() {
-			s.untrack(sl, f, activity)
-			s.ReleaseDest(sl, f, key)
-		})
-	} // at the first half-close, see slotConn
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		pump(upstream, client, &sl.bytesOut[f], sl, false, activity)
-		release()
 	}()
 	pump(client, upstream, &sl.bytesIn[f], sl, true, activity)
-	release()
+	// As in slotConn, count the download even if the client already finished
+	// sending. A client lingering after the reply costs no slot.
+	s.untrack(sl, f, activity)
+	s.ReleaseDest(sl, f, key)
 	wg.Wait()
 	client.Close()
 	upstream.Close()

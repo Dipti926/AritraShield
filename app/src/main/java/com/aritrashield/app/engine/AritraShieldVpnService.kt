@@ -20,6 +20,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.aritrashield.app.AritraShieldApp
 import com.aritrashield.app.MainActivity
+import com.aritrashield.app.data.local.AppRuleEntity
+import com.aritrashield.app.firewall.FirewallPolicy
 import com.aritrashield.app.data.model.EngineState
 import com.aritrashield.app.data.model.PowerProfile
 import com.aritrashield.app.data.model.TunMode
@@ -33,6 +35,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -43,21 +48,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 
 /**
- * Ultra-Eco Hybrid Dual-Mode foreground [VpnService].
+ * The app's one [VpnService].
  *
- * - **Mode A (`DNS_ONLY` — Default when Idle, Screen Off, Single Network, or Wi-Fi Healthy):**
- *   Routes ONLY `10.0.0.53/32` into [DnsOnlyTunnelEngine]. 100% of DNS AdBlocking and Shizuku
- *   OS-level firewall stay active, while 100% of YouTube/Chrome/download bytes bypass userspace
- *   at native Linux kernel speed (**0.0% proxy CPU drain**).
- * - **Mode B (`FULL_TUNNEL` — Bonding Mode, `MTU = 8500`):**
- *   Routes `0.0.0.0/0` and `::/0` into the native Go `netmerge` engine (`epoll`-backed on Linux)
- *   with `MTU = 8500` (~6x fewer syscalls on `/dev/tun`), mandatory `protect(fd)` +
- *   `android_setsocknetwork()`, and RFC 1918 / multicast / link-local exclusions.
- * - **Zero Polling Loops & Zero WakeLocks:**
- *   - No repeating `delay()` notification loop! Notifications are strictly event-driven
- *     (`"AritraShield · Ultra-Eco"` when idle/screen-off/DNS-Only).
- *   - Cleanly transitions between Mode A and Mode B by rebuilding the TUN fd smoothly without
- *     stopping the foreground service.
+ * - **Full tunnel:** all traffic goes through the native engine, which merges the networks, filters
+ *   DNS and enforces per-app rules.
+ * - **DNS only** (Battery Saver): only DNS queries to [DnsOnlyTunnelEngine.VIRTUAL_DNS_IP] come
+ *   here; everything else bypasses the app.
  */
 class AritraShieldVpnService : VpnService() {
 
@@ -174,9 +170,10 @@ class AritraShieldVpnService : VpnService() {
                 }
                 return START_NOT_STICKY
             }
-            ACTION_START, null -> {
+            // SERVICE_INTERFACE is how Android starts an "Always-on VPN".
+            ACTION_START, SERVICE_INTERFACE, null -> {
                 createNotificationChannel()
-                if (!startAsForeground(buildStaticNotification("AritraShield · Ultra-Eco", "Starting zero-copy engine…"))) {
+                if (!startAsForeground(buildStaticNotification("AritraShield", "Starting…"))) {
                     runCatching { stopSelf() }
                     return START_NOT_STICKY
                 }
@@ -254,9 +251,10 @@ class AritraShieldVpnService : VpnService() {
         }
 
         try {
-            val savedProfile = runCatching { app.preferences.powerProfile.first() }.getOrDefault(PowerProfile.ULTRA_ECO)
+            val savedProfile = runCatching { app.preferences.powerProfile.first() }.getOrDefault(PowerProfile.SMART_SPILLOVER)
             app.dualLaneNetworkManager.setPowerProfile(savedProfile)
             app.dualLaneNetworkManager.setScreenInteractive(_screenInteractive.value)
+            applyFirewall(app.database.appRuleDao().getAllRules(), app.shizukuFirewallManager.systemBlocks.value)
         } catch (_: Throwable) {
         }
 
@@ -345,7 +343,7 @@ class AritraShieldVpnService : VpnService() {
 
         val builder = try {
             val b = Builder()
-                .setSession(if (mode == TunMode.DNS_ONLY) "AritraShield Zero-Copy DNS" else "AritraShield Dual-Lane")
+                .setSession(if (mode == TunMode.DNS_ONLY) "AritraShield DNS" else "AritraShield")
                 .setMtu(if (mode == TunMode.DNS_ONLY) DNS_ONLY_MTU else FULL_TUNNEL_MTU)
                 .addDisallowedApplication(packageName)
                 .setConfigureIntent(buildLaunchPendingIntent())
@@ -432,8 +430,8 @@ class AritraShieldVpnService : VpnService() {
             )
             dnsOnlyEngine = engine
             engine.start()
-            AppCrashLogger.recordEvent("INFO", "VPN", "Mode A Zero-Copy DNS-Only started (0% proxy CPU)")
-            Log.i(TAG, "Mode A Zero-Copy DNS-Only active (route 10.0.0.53/32)")
+            AppCrashLogger.recordEvent("INFO", "VPN", "DNS-only tunnel started")
+            Log.i(TAG, "DNS-only tunnel active")
         } else {
             app.dualLaneNetworkManager.pushNetworksToEngine()
             app.dualLaneNetworkManager.applyEngineMode()
@@ -442,8 +440,8 @@ class AritraShieldVpnService : VpnService() {
                 val detachedFd = pfd.detachFd().toLong()
                 tun = null
                 netmerge.Netmerge.start(detachedFd, FULL_TUNNEL_MTU.toLong())
-                AppCrashLogger.recordEvent("INFO", "VPN", "Mode B Full-Tunnel started (MTU=$FULL_TUNNEL_MTU, ${tracked.size} link(s))")
-                Log.i(TAG, "Mode B Full-Tunnel active (MTU=$FULL_TUNNEL_MTU) with ${tracked.size} link(s)")
+                AppCrashLogger.recordEvent("INFO", "VPN", "Full tunnel started (MTU=$FULL_TUNNEL_MTU, ${tracked.size} link(s))")
+                Log.i(TAG, "Full tunnel active (MTU=$FULL_TUNNEL_MTU) with ${tracked.size} link(s)")
             } catch (t: Throwable) {
                 AppCrashLogger.recordException(TAG, "Failed to start netmerge Go engine", t)
                 runCatching { pfd.close() }
@@ -456,9 +454,22 @@ class AritraShieldVpnService : VpnService() {
         return true
     }
 
-    /**
-     * Event-driven preference & AdBlock/QUIC observers — ZERO repeating polling loops!
-     */
+    /** Gives the engine the per-app rules and tells the network manager what they require. */
+    private fun applyFirewall(rules: List<AppRuleEntity>, systemBlocks: Boolean) {
+        val restrictions = FirewallPolicy.restrictions(rules) { pkg ->
+            runCatching { packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()
+        }
+        // Without the owner lookup (before Android 10) the tunnel cannot tell apps apart.
+        val usable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) restrictions else emptyMap()
+        runCatching { netmerge.Netmerge.setAppRules(FirewallPolicy.toJson(usable)) }
+            .onFailure { AppCrashLogger.recordException(TAG, "Failed to apply firewall rules", it) }
+        app.dualLaneNetworkManager.setFirewallNeeds(
+            engine = FirewallPolicy.needsTunnel(usable, systemBlocks),
+            mobile = FirewallPolicy.needsMobile(usable)
+        )
+    }
+
+    /** Follows settings and rules while running. No polling. */
     private fun startEventObservers() {
         blockQuicJob?.cancel()
         blockQuicJob = serviceScope.launch {
@@ -466,7 +477,7 @@ class AritraShieldVpnService : VpnService() {
                 app.dnsFilterEngine.loadCachedBlocklists()
                 netmerge.Netmerge.setWhitelistDomains(app.dnsFilterEngine.exportWhitelistText())
                 netmerge.Netmerge.setBlocklistDomains(app.dnsFilterEngine.exportBlockedDomainsText())
-                netmerge.Netmerge.setAdBlockEnabled(app.engineRepository.adBlockStats.value.enabled)
+                netmerge.Netmerge.setAdBlockEnabled(app.preferences.adBlockEnabled.first())
                 app.preferences.blockQuic.collect { block ->
                     netmerge.Netmerge.setBlockQUIC(block)
                 }
@@ -479,16 +490,33 @@ class AritraShieldVpnService : VpnService() {
 
         prefsObserverJob?.cancel()
         prefsObserverJob = serviceScope.launch {
-            try {
-                app.preferences.powerProfile.collect { profile ->
+            launch {
+                app.preferences.powerProfile.distinctUntilChanged().collect { profile ->
                     app.dualLaneNetworkManager.setPowerProfile(profile)
                     postStateNotification()
                 }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
+            }
+            launch {
+                combine(
+                    app.database.appRuleDao().observeAllRules(),
+                    app.shizukuFirewallManager.systemBlocks
+                ) { rules, systemBlocks -> rules to systemBlocks }
+                    .collect { (rules, systemBlocks) -> applyFirewall(rules, systemBlocks) }
+            }
+            launch {
+                // The bypass list is part of the tunnel itself, so a change rebuilds it.
+                app.preferences.bypassedPackages.distinctUntilChanged().drop(1).collect {
+                    rebuildTunnel()
+                }
             }
         }
+    }
+
+    private suspend fun rebuildTunnel() = engineMutex.withLock {
+        if (_engineState.value != EngineState.RUNNING) return@withLock
+        val mode = activeMode ?: return@withLock
+        teardownActiveTunnelLocked()
+        establishTunnelForModeLocked(mode)
     }
 
     /**
@@ -496,16 +524,14 @@ class AritraShieldVpnService : VpnService() {
      */
     private fun postStateNotification() {
         val mode = activeMode ?: TunMode.DNS_ONLY
-        val interactive = _screenInteractive.value
         val profile = app.dualLaneNetworkManager.getPowerProfile()
-
-        val (title, text) = when {
-            !interactive || mode == TunMode.DNS_ONLY ->
-                "AritraShield · Ultra-Eco" to "DNS AdBlock & Firewall active · 0% proxy CPU"
-            profile == PowerProfile.SMART_SPILLOVER ->
-                "AritraShield · Smart Spillover" to "Full-Tunnel (MTU $FULL_TUNNEL_MTU) · Wi-Fi first"
-            else ->
-                "AritraShield · Max Speed" to "Full-Tunnel Bonding (MTU $FULL_TUNNEL_MTU) active"
+        val title = "AritraShield · ${profile.label}"
+        val text = if (mode == TunMode.DNS_ONLY) {
+            "Ad blocking on · traffic bypasses the app"
+        } else if (profile == PowerProfile.ULTRA_ECO) {
+            "Firewall and ad blocking on"
+        } else {
+            "Wi-Fi + mobile data, firewall and ad blocking on"
         }
 
         val key = "$title|$text"
@@ -606,10 +632,10 @@ class AritraShieldVpnService : VpnService() {
         runCatching {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "AritraShield Dual-Mode Engine",
+                "AritraShield engine",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Persistent status for Ultra-Eco DNS-Only & Full-Tunnel Bonding"
+                description = "Shows that the VPN is running"
                 setShowBadge(false)
             }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)

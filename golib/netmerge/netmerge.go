@@ -461,3 +461,7 @@ func AutoWaiting() bool {
 	defer mu.Unlock()
 	return ap.enabled && ap.waiting && !ap.manualOff
 }
+
+// SetAppRules sets the per-app firewall used inside the tunnel: {"<uid>": links}, where links is
+// 0 (blocked), 1 (Wi-Fi only) or 2 (mobile data only). Apps not listed are unrestricted.
+func SetAppRules(js string) error { return tun.SetAppRules(js) }

@@ -20,7 +20,7 @@
   <a href="https://github.com/Dipti926"><img src="https://img.shields.io/badge/Owner-Dipti926-38bdf8?style=flat-square&logo=github&logoColor=white" alt="Owner Dipti926" /></a>
 </p>
 
-**[🌐 Landing Page](https://dipti926.github.io/AritraShield/)** · **[⬇️ Download v2.7.0 Release APK](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-release.apk)** · **[🐞 Debug APK](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-debug.apk)** · **[📋 Changelog](CHANGELOG.md)** · **[✉️ Report Bug / Contact](https://github.com/Dipti926/AritraShield/issues)**
+**[🌐 Landing Page](https://dipti926.github.io/AritraShield/)** · **[⬇️ Download the latest release](https://github.com/Dipti926/AritraShield/releases/latest)** · **[📋 Changelog](CHANGELOG.md)** · **[✉️ Report Bug / Contact](https://github.com/Dipti926/AritraShield/issues)**
 
 </div>
 
@@ -49,37 +49,30 @@
 
 AritraShield brings three flagship networking & privacy tools together on Android **without requiring root access**:
 
-### ⚡ Dual-Lane Speed Booster *(Instant Speed + RTT Allocation)*
-- Simultaneously binds **Wi-Fi + Cellular** via a native Go `gVisor` + `tun2socks` engine (`golib/` → `netmerge.aar`) using `android_setsocknetwork()`.
-- **Aggressive `Smart Balance` mode:** live TCP handshake RTT probing (`6 s` up / `2 s` down) + fast EWMA weight adaptation (`τ = 0.8 s` up / `8.0 s` down) sends **~85–89%** of traffic down the fastest link automatically.
-- **3 Routing Modes:** **Smart Balance** (RTT + speed weighted), **Speed Boost** (parallel stream striping), and **Failover** (instant backup on link drop).
-- Live interface cards show Mbps throughput, **measured ping (`ms`)**, local IP, signal strength, and active streams.
+### ⚡ Network Merge
+- Uses **Wi-Fi and mobile data together** through a native Go engine (`golib/`, ported from [net-merge](https://github.com/net-merge/net-merge)). Each connection goes out over one network, so downloads and pages with many connections get faster; a single connection does not.
+- **Smart Merge** (default), **Max Speed**, **Stable** (failover) and **Battery Saver**.
 
-### 🛡️ 3-State Per-App Shizuku Firewall *(NetCordon-Inspired)*
-- Independent **Wi-Fi** and **Mobile Data** controls for every installed app (with async icons via **Coil**).
-- **3 states per app:** **Allow**, **Soft Allow** (foreground only — blocks background leaks), and **Block**.
-- Searchable list, filter chips (*All*, *User*, *System*, *Blocked*, *Allowed*), bulk actions (*Block All Background*, *Reset Rules*, *Export/Import JSON*), backed by **Room** & `StateFlow`.
-- Runs asynchronously off the main thread via **Shizuku** (`cmd netpolicy` / `cmd connectivity` / `iptables` fallback).
+### 🛡️ No-root Firewall
+- Per app: **Block**, **Wi-Fi only**, **mobile data only**, enforced inside the VPN on Android 10+.
+- With **Shizuku**: system-level blocking (Android 13+) and **Soft Allow** (foreground only).
+- Search, filters, bulk actions, JSON export and import.
 
-### 🚫 Hybrid System-Wide AdBlocker *(VPN + Shizuku)*
-- **Native In-Tunnel Go DNS Filter (`golib/internal/dnsblock/`):** Lock-free, race-tested UDP:53 ad/tracker blocking returning instant `0.0.0.0` / `::` replies with zero slowdown and zero interference with TCP:853 (DoT), HTTPS, or QUIC.
-- **Shizuku System Private DNS:** One-tap card applies encrypted DoT adblocking (default `dns.adguard-dns.com`, customizable e.g. NextDNS) globally across Android.
-- Preloaded blocklists (**StevenBlack Unified**, **AdGuard DNS**, **EasyList Mobile**), custom entries, one-tap **Sync Lists**, and live color-coded DNS query log viewer with instant Whitelist/Blacklist toggles.
+### 🚫 Ad blocking
+- DNS filtering inside the app, with **hosts files** and filter lists from an `https://` URL or a file on the phone.
+- Optional system-wide Private DNS through Shizuku, query log and per-domain allow or block.
 
-### 🎨 Material 3 Expressive & Signed Updates
-- **Dynamic Color**, tonal surfaces, `24dp`–`28dp` rounded cards, spring pill toggles, edge-to-edge layout, and **AMOLED Black** mode.
+### 🎨 Glass interface & Signed Updates
+- **Glass** cards and frosted tab bar, **Dynamic Color**, `24dp`–`28dp` rounded cards, spring pill toggles, edge-to-edge layout, and **AMOLED Black** mode.
 - **Persistent Signing Keystore:** Both debug and release APKs from `v2.1.1+` share the exact same certificate (`SHA-256: ad936ff6dcd80928cf5b38dff7dcde61d8247de27f199d266877bd5fc62d8f1d`), so new releases always install directly over your current app.
 
 ---
 
 ## 🏗️ Download & Install
 
-| Build | File | Notes |
-| :--- | :--- | :--- |
-| **Release** *(Recommended)* | [`AritraShield-v2.7.0-release.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-release.apk) | Optimized production build (~22.2 MB) |
-| **Debug** | [`AritraShield-v2.7.0-debug.apk`](https://github.com/Dipti926/AritraShield/releases/download/v2.7.0/AritraShield-v2.7.0-debug.apk) | Debuggable build, same signing key (~29.4 MB) |
+Get the APK from the [latest release](https://github.com/Dipti926/AritraShield/releases/latest). The `release` build is the one to install.
 
-> **Tip on Speed Tests:** Multi-connection benchmarks (**Fast.com**, **Ookla Speedtest Multi**) accurately measure bonded dual-lane throughput. Google Search's embedded single-stream speed test widget (`M-Lab`) can error when traffic splits across two different public IPs/families — switch to **Failover** mode if testing specifically with Google's widget.
+> Speed tests that open many connections (**Fast.com**, **Ookla Multi**) show the merged speed. Single-connection tests cannot; use **Stable** mode if one fails.
 
 ---
 
@@ -93,7 +86,7 @@ AritraShield/
 │       ├── data/                          # Room DB (v2), DataStore prefs, models, Repository
 │       ├── engine/                        # AritraShieldVpnService, DualLaneNetworkManager, DnsFilterEngine
 │       ├── firewall/                      # ShizukuFirewallManager (3-state + Private DNS), Coil icons
-│       └── ui/                            # M3 Expressive 4-tab UI (Home, Firewall, Booster, AdBlock)
+│       └── ui/                            # Glass 4-tab UI (Home, Merge, Firewall, AdBlock)
 ├── golib/
 │   ├── internal/dnsblock/                 # Lock-free atomic UDP:53 adblock filter + tests
 │   ├── internal/engine/                   # RTT-aware aggressiveSpeed scheduler & balancer

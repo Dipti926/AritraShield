@@ -1,5 +1,6 @@
 package com.aritrashield.app.ui.dashboard
 
+import com.aritrashield.app.ui.components.GlassCard
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -111,7 +111,7 @@ fun DashboardScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Unified Firewall · Dual-Lane · AdBlock",
+                    text = "Network merge · Firewall · Ad blocking",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -129,7 +129,7 @@ fun DashboardScreen(
 
         // Hero Status Card
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(containerColor = heroContainerColor),
                 modifier = Modifier.fillMaxWidth()
@@ -211,9 +211,9 @@ fun DashboardScreen(
 
                     Text(
                         text = when {
-                            isRunning -> "Unified VpnService active · Dual-Lane bonding & DNS AdBlock protecting your traffic."
-                            engineState == EngineState.ERROR -> "Engine stopped after an error. Review details below or in Booster → Diagnostics."
-                            else -> "Tap to start the unified VpnService engine alongside the Shizuku firewall."
+                            isRunning -> "Protection is on. Choose how the networks are merged in the Merge tab."
+                            engineState == EngineState.ERROR -> "Engine stopped after an error. Review details below or in Merge → Diagnostics."
+                            else -> "Tap to merge Wi-Fi with mobile data and block ads."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = heroContentColor.copy(alpha = 0.8f)
@@ -239,7 +239,7 @@ fun DashboardScreen(
 
         // Live Dual-Connection Speed Card
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(26.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier
@@ -265,7 +265,7 @@ fun DashboardScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "Live Dual-Connection",
+                                text = "Live speed",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
@@ -374,7 +374,7 @@ fun DashboardScreen(
         item {
             ExpressiveSectionHeader(
                 title = "Protection Snapshot",
-                subtitle = "Real-time counts from Room & Shizuku"
+                subtitle = "What is being blocked"
             )
         }
 
@@ -408,7 +408,7 @@ fun DashboardScreen(
 
         item {
             StatusPill(
-                label = "Shizuku Firewall Bridge",
+                label = "Shizuku",
                 value = shizukuStatus.label,
                 icon = Icons.Rounded.Memory,
                 containerColor = if (shizukuStatus == ShizukuStatus.READY) {

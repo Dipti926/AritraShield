@@ -8,10 +8,12 @@ import com.aritrashield.app.data.local.BlocklistEntity
 import com.aritrashield.app.data.model.ThemeMode
 import com.aritrashield.app.data.prefs.AritraShieldPreferences
 import com.aritrashield.app.data.repository.NetworkEngineRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AdBlockSettingsViewModel(
     private val engineRepository: NetworkEngineRepository,
@@ -107,7 +109,8 @@ class AdBlockSettingsViewModel(
         viewModelScope.launch {
             blocklistDao.setEnabled(entity.id, enabled)
             if (engineRepository is com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository) {
-                engineRepository.syncBlocklists()
+                if (enabled) engineRepository.syncBlocklists()
+                engineRepository.reloadBlocklists()
             }
         }
     }
@@ -132,7 +135,21 @@ class AdBlockSettingsViewModel(
 
     fun deleteBlocklist(entity: BlocklistEntity) {
         viewModelScope.launch {
-            blocklistDao.delete(entity)
+            if (engineRepository is com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository) {
+                engineRepository.deleteBlocklist(entity)
+            }
+        }
+    }
+
+    /** [open] runs off the main thread; [onDone] gets the number of domains, or -1 on failure. */
+    fun importHostsFile(name: String, open: () -> java.io.InputStream?, onDone: (Int) -> Unit) {
+        viewModelScope.launch {
+            val repository = engineRepository as? com.aritrashield.app.data.repository.UnifiedNetworkEngineRepository
+            val count = runCatching {
+                val input = withContext(Dispatchers.IO) { open() } ?: error("Unreadable file")
+                repository?.importHostsFile(name, input) ?: -1
+            }.getOrDefault(-1)
+            onDone(count)
         }
     }
 

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -172,7 +171,7 @@ fun ShizukuStatusBanner(
         ShizukuStatus.NOT_INSTALLED -> BannerData(
             Icons.Rounded.ErrorOutline,
             "Shizuku Not Installed",
-            "Install Shizuku to enforce real per-app Wi-Fi & mobile data firewall rules without root.",
+            "Blocking and Wi-Fi/mobile rules work without it. Shizuku adds Soft Allow and system-level blocking.",
             "Retry",
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer
@@ -180,7 +179,7 @@ fun ShizukuStatusBanner(
         ShizukuStatus.NOT_RUNNING -> BannerData(
             Icons.Rounded.WarningAmber,
             "Shizuku Service Stopped",
-            "Start Shizuku via Wireless Debugging or ADB. Rules are still saved in Room and sync automatically.",
+            "Rules keep working inside the VPN. Start Shizuku for Soft Allow and system-level blocking.",
             "Recheck",
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer
@@ -188,7 +187,7 @@ fun ShizukuStatusBanner(
         ShizukuStatus.PERMISSION_REQUIRED -> BannerData(
             Icons.Rounded.Security,
             "Shizuku Permission Needed",
-            "Grant Shizuku access so AritraShield can apply per-app network policies instantly.",
+            "Grant access so blocked apps are cut off by Android itself, even with the VPN off.",
             "Authorize",
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer
@@ -203,7 +202,7 @@ fun ShizukuStatusBanner(
         )
     }
 
-    Card(
+    GlassCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor)

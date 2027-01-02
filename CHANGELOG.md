@@ -2,6 +2,37 @@
 
 All notable changes to **AritraShield** are documented in this file.
 
+## [v5.0.0] — 2027-01-02
+
+### Network merging
+- **Merging is now on by default.** Before, the default "Ultra-Eco" mode left traffic outside the app on a healthy Wi-Fi, and the separate dual-lane switch was off.
+- **Four modes** replace the old power modes, routing modes, switch and Boost button: **Smart Merge** (default), **Max Speed**, **Stable** (Wi-Fi with mobile failover) and **Battery Saver** (no merging).
+- **The tunnel is no longer rebuilt when the screen turns off or Wi-Fi gets weak**, so open connections are not cut. Mobile data is released 30 s after it stops being useful, never during a transfer.
+- **Ported from upstream [net-merge](https://github.com/net-merge/net-merge):** downloads keep counting after the app finishes sending its request; new connections avoid a link whose transfers stall together; a running download on Wi-Fi now brings mobile data in at once.
+
+### Firewall
+- **Works without root and without Shizuku:** Block, Wi-Fi only and mobile-data only are enforced inside the VPN (Android 10+), while protection is on.
+- **Wi-Fi and mobile switches** on every app.
+- **Shizuku, when available,** blocks apps at system level (Android 13+), re-applies rules after a reboot, and exempts AritraShield from battery restrictions. In Battery Saver this lets traffic stay outside the app.
+
+### Ad blocking
+- **Import a hosts file** from the phone.
+- **Better list parsing:** several hosts per line, `@@` exceptions, and rules about paths or page elements no longer block whole domains. Lists must now be `https://`.
+- Deleting or switching off a list takes effect immediately.
+- A DNS server that does not answer now gives "try again" instead of "site does not exist".
+- Android's automatic Private DNS can no longer move the tunnel's DNS to an encrypted channel that skips the filter.
+
+### Interface
+- **Glass design:** soft colour backdrop, translucent cards, a floating frosted tab bar and blurred dialogs (blur needs Android 12+).
+- Live speeds on Home now update without opening another tab first.
+
+### Removed
+- The **Balancer** tab and its second VPN engine, which competed with the main one. Its per-app Wi-Fi / mobile choice is now in **Firewall**.
+
+### Fixed
+- "Always-on VPN" can start the app.
+- Imported firewall rules are checked before they reach a shell command.
+
 ## [v4.1.0] — 2026-12-31
 
 ### Improved (Direct Port of Upstream `net-merge` Battery-Gentle Mobile Engine)

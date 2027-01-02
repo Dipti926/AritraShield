@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.aritrashield.app.data.model.DualLaneMode
 import com.aritrashield.app.data.model.PowerProfile
 import com.aritrashield.app.data.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -22,8 +21,6 @@ class AritraShieldPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
-        val DUAL_LANE_ENABLED = booleanPreferencesKey("dual_lane_enabled")
-        val DUAL_LANE_MODE = stringPreferencesKey("dual_lane_mode")
         val POWER_PROFILE = stringPreferencesKey("power_profile")
         val ENGINE_AUTO_START = booleanPreferencesKey("engine_auto_start")
         val DNS_WHITELIST = stringSetPreferencesKey("dns_whitelist")
@@ -34,8 +31,6 @@ class AritraShieldPreferences(private val context: Context) {
         val SHOW_LIVE_NOTIFICATION = booleanPreferencesKey("show_live_notification")
         val BLOCK_QUIC = booleanPreferencesKey("block_quic")
         val BYPASSED_PACKAGES = stringSetPreferencesKey("bypassed_packages")
-        val KEEP_CELLULAR_STANDBY_SCREEN_OFF = booleanPreferencesKey("keep_cellular_standby_screen_off")
-        val BOOST_PROFILE = stringPreferencesKey("boost_profile")
     }
 
     val themeMode: Flow<ThemeMode> = context.dataStore.data.map { prefs ->
@@ -51,18 +46,9 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.ADBLOCK_ENABLED] ?: true
     }
 
-    val dualLaneEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.DUAL_LANE_ENABLED] ?: false
-    }
-
-    val dualLaneMode: Flow<DualLaneMode> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.DUAL_LANE_MODE] ?: DualLaneMode.SMART_BALANCE.name
-        runCatching { DualLaneMode.valueOf(raw) }.getOrDefault(DualLaneMode.SMART_BALANCE)
-    }
-
     val powerProfile: Flow<PowerProfile> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.POWER_PROFILE] ?: PowerProfile.ULTRA_ECO.name
-        runCatching { PowerProfile.valueOf(raw) }.getOrDefault(PowerProfile.ULTRA_ECO)
+        val raw = prefs[Keys.POWER_PROFILE] ?: PowerProfile.SMART_SPILLOVER.name
+        runCatching { PowerProfile.valueOf(raw) }.getOrDefault(PowerProfile.SMART_SPILLOVER)
     }
 
     val engineAutoStart: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -101,16 +87,6 @@ class AritraShieldPreferences(private val context: Context) {
         prefs[Keys.BYPASSED_PACKAGES] ?: emptySet()
     }
 
-    val keepCellularStandbyScreenOff: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[Keys.KEEP_CELLULAR_STANDBY_SCREEN_OFF] ?: false
-    }
-
-    val boostProfile: Flow<com.aritrashield.app.network.BoostProfile> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.BOOST_PROFILE] ?: com.aritrashield.app.network.BoostProfile.ECO_BOOST.name
-        runCatching { com.aritrashield.app.network.BoostProfile.valueOf(raw) }
-            .getOrDefault(com.aritrashield.app.network.BoostProfile.ECO_BOOST)
-    }
-
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
@@ -121,14 +97,6 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setAdBlockEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ADBLOCK_ENABLED] = enabled }
-    }
-
-    suspend fun setDualLaneEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DUAL_LANE_ENABLED] = enabled }
-    }
-
-    suspend fun setDualLaneMode(mode: DualLaneMode) {
-        context.dataStore.edit { it[Keys.DUAL_LANE_MODE] = mode.name }
     }
 
     suspend fun setPowerProfile(profile: PowerProfile) {
@@ -156,14 +124,6 @@ class AritraShieldPreferences(private val context: Context) {
 
     suspend fun setBlockQuic(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BLOCK_QUIC] = enabled }
-    }
-
-    suspend fun setKeepCellularStandbyScreenOff(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.KEEP_CELLULAR_STANDBY_SCREEN_OFF] = enabled }
-    }
-
-    suspend fun setBoostProfile(profile: com.aritrashield.app.network.BoostProfile) {
-        context.dataStore.edit { it[Keys.BOOST_PROFILE] = profile.name }
     }
 
     suspend fun toggleBypassedPackage(pkg: String, bypassed: Boolean) {

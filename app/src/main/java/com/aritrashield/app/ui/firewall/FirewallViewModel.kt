@@ -124,27 +124,17 @@ class FirewallViewModel(
     fun setFirewallMode(app: FirewallAppInfo, mode: com.aritrashield.app.data.model.AppFirewallMode) {
         viewModelScope.launch {
             val applied = shizukuManager.setAppFirewallMode(app, mode)
-            if (!applied && shizukuStatus.value != ShizukuStatus.READY) {
-                _feedbackMessage.value = "Saved ${app.appName} as ${mode.label} (start Shizuku to enforce)"
+            if (!applied && mode == com.aritrashield.app.data.model.AppFirewallMode.SOFT_ALLOW &&
+                shizukuStatus.value != ShizukuStatus.READY
+            ) {
+                _feedbackMessage.value = "Soft Allow for ${app.appName} takes effect once Shizuku is running"
             }
         }
     }
 
-    fun toggleWifi(app: FirewallAppInfo, allowed: Boolean) {
+    fun setLinks(app: FirewallAppInfo, wifi: Boolean, mobile: Boolean) {
         viewModelScope.launch {
-            val applied = shizukuManager.setWifiAllowed(app, allowed)
-            if (!applied && shizukuStatus.value != ShizukuStatus.READY) {
-                _feedbackMessage.value = "Saved ${app.appName} Wi-Fi rule locally (start Shizuku to enforce)"
-            }
-        }
-    }
-
-    fun toggleMobile(app: FirewallAppInfo, allowed: Boolean) {
-        viewModelScope.launch {
-            val applied = shizukuManager.setMobileAllowed(app, allowed)
-            if (!applied && shizukuStatus.value != ShizukuStatus.READY) {
-                _feedbackMessage.value = "Saved ${app.appName} mobile rule locally (start Shizuku to enforce)"
-            }
+            shizukuManager.setLinks(app, wifi, mobile)
         }
     }
 

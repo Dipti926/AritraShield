@@ -98,7 +98,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        app.shizukuFirewallManager.registerListeners()
 
         setContent {
             val themeMode by app.preferences.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
@@ -123,8 +122,14 @@ class MainActivity : ComponentActivity() {
         app.shizukuFirewallManager.refreshStatus()
     }
 
-    override fun onDestroy() {
-        app.shizukuFirewallManager.unregisterListeners()
-        super.onDestroy()
+    // Live statistics are sampled only while the app is on screen.
+    override fun onStart() {
+        super.onStart()
+        app.dualLaneNetworkManager.setUiVisible(true)
+    }
+
+    override fun onStop() {
+        app.dualLaneNetworkManager.setUiVisible(false)
+        super.onStop()
     }
 }

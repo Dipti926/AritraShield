@@ -1,5 +1,7 @@
 package com.aritrashield.app.ui.booster
 
+import com.aritrashield.app.ui.components.GlassCard
+import com.aritrashield.app.ui.components.GlassDialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -30,9 +32,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,14 +48,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +65,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aritrashield.app.data.model.DiagLogItem
-import com.aritrashield.app.data.model.DualLaneMode
 import com.aritrashield.app.data.model.DualLaneStats
 import com.aritrashield.app.data.model.FirewallAppInfo
 import com.aritrashield.app.data.model.NetworkInterfaceStats
@@ -85,12 +80,8 @@ import java.util.Locale
 @Composable
 fun SpeedBoosterScreen(
     stats: DualLaneStats,
-    onToggleDualLane: (Boolean) -> Unit,
-    onSelectMode: (DualLaneMode) -> Unit,
     onRunSpeedTest: () -> Unit,
     onSelectPowerProfile: (PowerProfile) -> Unit = {},
-    onToggleBoostNow: (Boolean) -> Unit = {},
-    onUiVisibilityChanged: (Boolean) -> Unit = {},
     blockQuic: Boolean = false,
     onToggleBlockQuic: (Boolean) -> Unit = {},
     bypassedPackages: Set<String> = emptySet(),
@@ -103,28 +94,10 @@ fun SpeedBoosterScreen(
     modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    // Cancel background UI stat sampling completely whenever Booster is not visible.
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> onUiVisibilityChanged(true)
-                Lifecycle.Event.ON_STOP -> onUiVisibilityChanged(false)
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            onUiVisibilityChanged(false)
-        }
-    }
-
     var showBypassDialog by remember { mutableStateOf(false) }
     var bypassQuery by remember { mutableStateOf("") }
     val heroBg by animateColorAsState(
-        targetValue = if (stats.enabled) {
+        targetValue = if (stats.powerProfile != PowerProfile.ULTRA_ECO) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -132,7 +105,7 @@ fun SpeedBoosterScreen(
         label = "booster_bg"
     )
     val heroFg by animateColorAsState(
-        targetValue = if (stats.enabled) {
+        targetValue = if (stats.powerProfile != PowerProfile.ULTRA_ECO) {
             MaterialTheme.colorScheme.onPrimaryContainer
         } else {
             MaterialTheme.colorScheme.onSurface
@@ -148,20 +121,20 @@ fun SpeedBoosterScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Speed Booster",
+                    text = "Network Merge",
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold)
                 )
                 Text(
-                    text = "Duolane-style Wi-Fi + Cellular Aggregation",
+                    text = "Wi-Fi and mobile data working together",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Dual-Lane Master Card
+        // Mode selector
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(containerColor = heroBg),
                 modifier = Modifier.fillMaxWidth()
@@ -173,96 +146,20 @@ fun SpeedBoosterScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(heroFg.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Bolt,
-                                    contentDescription = null,
-                                    tint = heroFg,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Dual-Lane Aggregation",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = heroFg
-                                )
-                                Text(
-                                    text = if (stats.enabled) "Active · Wi-Fi + Cellular socket binding" else "Disabled",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = heroFg.copy(alpha = 0.8f)
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = stats.enabled,
-                            onCheckedChange = onToggleDualLane
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = null,
+                            tint = heroFg,
+                            modifier = Modifier.size(26.dp)
                         )
-                    }
-
-                    Text(
-                        text = stats.mode.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = heroFg.copy(alpha = 0.85f)
-                    )
-                }
-            }
-        }
-
-        // Power Mode Selector (Ultra-Eco / Smart Spillover / Max Speed) + Boost Now
-        item {
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
                         Text(
-                            text = "Power Mode",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            text = stats.powerProfile.label,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = heroFg
                         )
-                        Surface(
-                            shape = CircleShape,
-                            color = if (stats.tunMode == TunMode.DNS_ONLY) {
-                                Color(0xFF1B8A5A).copy(alpha = 0.14f)
-                            } else {
-                                MaterialTheme.colorScheme.tertiaryContainer
-                            }
-                        ) {
-                            Text(
-                                text = stats.tunMode.shortLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (stats.tunMode == TunMode.DNS_ONLY) {
-                                    Color(0xFF1B8A5A)
-                                } else {
-                                    MaterialTheme.colorScheme.onTertiaryContainer
-                                },
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
                     }
-
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         val profiles = PowerProfile.entries
                         profiles.forEachIndexed { index, profile ->
@@ -270,66 +167,23 @@ fun SpeedBoosterScreen(
                                 shape = SegmentedButtonDefaults.itemShape(index = index, count = profiles.size),
                                 onClick = { onSelectPowerProfile(profile) },
                                 selected = stats.powerProfile == profile,
-                                label = {
-                                    Text(
-                                        text = when (profile) {
-                                            PowerProfile.ULTRA_ECO -> "Ultra-Eco"
-                                            PowerProfile.SMART_SPILLOVER -> "Spillover"
-                                            PowerProfile.MAX_SPEED -> "Max"
-                                        },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1
-                                    )
-                                }
+                                icon = {},
+                                label = { Text(profile.shortLabel, maxLines = 1) }
                             )
                         }
                     }
-
                     Text(
                         text = stats.powerProfile.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = heroFg.copy(alpha = 0.85f)
                     )
-
-                    if (stats.powerProfile == PowerProfile.ULTRA_ECO) {
-                        Button(
-                            onClick = { onToggleBoostNow(!stats.boostNowActive) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (stats.boostNowActive) "Stop Boost (Return to DNS-Only)" else "Boost Now (Full-Tunnel MTU 8500)")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Segmented Mode Selector
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ExpressiveSectionHeader(title = "Routing Mode")
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val modes = DualLaneMode.entries
-                    modes.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                            onClick = { onSelectMode(mode) },
-                            selected = stats.mode == mode,
-                            label = {
-                                Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1
-                                )
-                            }
-                        )
-                    }
                 }
             }
         }
 
         // Real-Time Network Binding Boost Card
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(26.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -445,7 +299,7 @@ fun SpeedBoosterScreen(
 
         // Speed Test Trigger Card
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(26.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -520,7 +374,7 @@ fun SpeedBoosterScreen(
 
         // Compatibility & Per-App VPN Bypass Card
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -588,7 +442,7 @@ fun SpeedBoosterScreen(
 
         // DNS Resilience & Engine Diagnostics
         item {
-            Card(
+            GlassCard(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -778,7 +632,7 @@ fun SpeedBoosterScreen(
                 .filter { q.isEmpty() || it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
                 .take(40)
         }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { showBypassDialog = false },
             title = { Text("Bypass VPN for Apps") },
             text = {
@@ -826,7 +680,7 @@ private fun InterfaceCard(
     icon: ImageVector,
     accentColor: Color
 ) {
-    Card(
+    GlassCard(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier = Modifier.fillMaxWidth()
